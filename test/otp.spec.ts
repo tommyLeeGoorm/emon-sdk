@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  EmonOtp,
   EmonOtpClient,
   EmonOtpServiceException,
   InvalidOtpException,
@@ -61,12 +60,6 @@ describe("EmonOtpClient", () => {
     expect(out.code).toBe("200");
     expect(out.msg).toBe("인증에 성공하였습니다.");
     expect(out.$metadata.httpStatusCode).toBe(200);
-  });
-
-  it("집계 클라이언트 client.verifyOtp() 가 동작한다", async () => {
-    const { handler } = createFakeHandler([{ statusCode: 200, body: { status: "SUCCESS", msg: "ok" } }]);
-    const client = new EmonOtp({ endpoint, environment: "production", requestHandler: handler });
-    expect((await client.verifyOtp(input)).status).toBe("SUCCESS");
   });
 
   it("HTTP 200 + FAIL + AP009 는 OtpAttemptLimitExceededException 으로 던진다", async () => {

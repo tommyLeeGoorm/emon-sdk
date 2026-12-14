@@ -4,7 +4,6 @@
  * @packageDocumentation
  */
 export * from "./EmonHistClient.js";
-export * from "./EmonHist.js";
 export type { ClientInputEndpointParameters } from "./endpoint/EndpointParameters.js";
 export * from "./commands/index.js";
 export { Command as $Command } from "@smithy/core/client";

@@ -4,7 +4,6 @@ import { ConfiguredRetryStrategy } from "@smithy/core/retry";
 import { describe, expect, it } from "vitest";
 
 import {
-  EmonHist,
   EmonHistClient,
   EmonHistEnvironmentGuardException,
   EmonHistServiceException,
@@ -62,14 +61,6 @@ describe("EmonHistClient", () => {
     expect(out.status).toBe("SUCCESS");
     expect(out.dataCnt).toBe(1);
     expect(out.$metadata.httpStatusCode).toBe(200);
-  });
-
-  it("집계 클라이언트 메서드 client.postScoreHist() 가 동작한다", async () => {
-    const { handler, requests } = createFakeHandler([{ statusCode: 200, body: { status: "SUCCESS", data_cnt: 1 } }]);
-    const client = new EmonHist({ endpoint, credentials, environment: "production", requestHandler: handler });
-    const out = await client.postScoreHist({ dataList: [scoreHist] });
-    expect(out.dataCnt).toBe(1);
-    expect(requests[0].path).toBe("/api/v2/score_hist");
   });
 
   it("environment=test 이면 경로를 _test 로 바꾼다", async () => {

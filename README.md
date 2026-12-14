@@ -10,9 +10,9 @@ emon은 서비스마다 호스트와 프로토콜이 다르다. AWS도 서비스
 
 | 서브패스 | 클라이언트 | 요청과 응답 | 오퍼레이션 | 재시도 |
 |---|---|---|---|---|
-| `emon-sdk/hist` | `EmonHistClient`, `EmonHist` | JSON 요청, JSON 응답 | `score_hist`, `user_hist` 전송 | 기본 3회 |
-| `emon-sdk/otp` | `EmonOtpClient`, `EmonOtp` | form 요청, JSON 응답 | mOTP 인증 | 1회 고정. 다른 값을 넣으면 생성할 때 에러가 난다 |
-| `emon-sdk/substitute-auth` | `EmonSubstituteAuthClient`, `EmonSubstituteAuth` | form 요청, XML 응답 | 대체인증 결과 전송(`pSubOtpLog.jsp`) | 기본 1회. 설정으로 올릴 수 있다 |
+| `emon-sdk/hist` | `EmonHistClient` | JSON 요청, JSON 응답 | `score_hist`, `user_hist` 전송 | 기본 3회 |
+| `emon-sdk/otp` | `EmonOtpClient` | form 요청, JSON 응답 | mOTP 인증 | 1회 고정. 다른 값을 넣으면 생성할 때 에러가 난다 |
+| `emon-sdk/substitute-auth` | `EmonSubstituteAuthClient` | form 요청, XML 응답 | 대체인증 결과 전송(`pSubOtpLog.jsp`) | 기본 1회. 설정으로 올릴 수 있다 |
 
 OTP는 재시도하면 안 된다. 요청이 멱등하지 않고, emon이 실패 횟수를 세서 5회가 되면 잠근다(`AP009`).\
 대체인증 결과 전송은 데이터 처리 서버가 DB를 폴링해 다시 보낸다. SDK까지 재시도하면 시도 횟수가 곱으로 늘어나서 기본값을 1로 뒀다.
@@ -99,22 +99,23 @@ async function recordPass(input: PassInput) {
 ### 데이터 처리 서버
 
 hist 배치 전송과 PASS 결과 재전송을 맡는다. 지금은 hist를 KDC 인증 정보로만 보낸다.\
-KDT도 연동할 수 있게 열어 둔다. SDK는 사업 구분을 모르고 인증 정보만 받으므로, KDT 인증 정보로 `EmonHist` 인스턴스를 하나 더 만들면 된다.
+KDT도 연동할 수 있게 열어 둔다. SDK는 사업 구분을 모르고 인증 정보만 받으므로, KDT 인증 정보로 `EmonHistClient` 인스턴스를 하나 더 만들면 된다.
 
 ```ts
-import { EmonHist } from "emon-sdk/hist";
+import { EmonHistClient, PostScoreHistCommand } from "emon-sdk/hist";
 import {
   EmonSubstituteAuthClient,
   PostSubstituteAuthCommand,
   SubstituteAuthRejectedException,
 } from "emon-sdk/substitute-auth";
 
-const kdcHist = new EmonHist({ environment, credentials: kdcCredentials });
+const kdcHist = new EmonHistClient({ environment, credentials: kdcCredentials });
 const substituteAuth = new EmonSubstituteAuthClient({ environment });
 
 // hist 배치: 운영 서버가 저장한 전송 대기 기록을 주기적으로 읽어 보낸다
 async function sendScoreHist() {
-  await kdcHist.postScoreHist({ dataList: await scoreHist.findPending("kdc") });
+  const dataList = await scoreHist.findPending("kdc");
+  await kdcHist.send(new PostScoreHistCommand({ dataList }));
 }
 
 // PASS 결과 재전송: 주기적으로 실행한다. SDK는 1번만 보내고, 횟수와 간격은 이 함수가 정한다
@@ -177,10 +178,52 @@ interface PassTransmission {
 
 ```ts
 const otp = new EmonOtpClient({ environment: "test", requestHandler: fakeHandler });
-const hist = new EmonHist({ environment: "test", credentials, endpoint: "http://localhost:4010" });
+const hist = new EmonHistClient({ environment: "test", credentials, endpoint: "http://localhost:4010" });
 ```
 
 그림 원본은 `diagrams/emon-sdk-usage.json`이다. 고치면 draftr로 다시 그린다.
+
+## 동작 방식
+
+### 용어
+
+| 이름 | 하는 일 | 예 |
+|---|---|---|
+| Command | 무엇을 보낼지 담는다. API 하나에 클래스 하나다 | `new PostScoreHistCommand({ dataList })` |
+| Client | 어떻게 보낼지 정한다. 설정(환경, 인증 정보, 재시도 횟수)과 미들웨어 줄을 갖고 있다 | `new EmonHistClient({ environment, credentials })` |
+| 미들웨어 | 모든 요청이 거치는 단계다. 로깅, 환경 가드, 인증 헤더, 재시도가 여기 있다 | `getRetryPlugin`, `getEmonCredentialsPlugin` |
+| Protocol | 입력 객체를 HTTP 요청으로 바꾸고, HTTP 응답을 출력 객체나 예외로 바꾼다 | `EmonJsonProtocol`, `EmonFormXmlProtocol` |
+| Errors | emon이 보낸 실패를 종류별 예외로 나눈다 | `OtpAttemptLimitExceededException` |
+
+앱은 Command를 만들어 `client.send()`에 넘기기만 한다. 나머지는 Client가 미들웨어 줄에 태워 처리한다.
+
+```ts
+const hist = new EmonHistClient({ environment: "production", credentials });
+const output = await hist.send(new PostScoreHistCommand({ dataList }));
+```
+
+### 요청 하나가 지나가는 순서
+
+`PostScoreHistCommand`를 보냈고, 첫 시도에 emon이 503을 줬다고 가정한 그림이다.
+
+![요청 하나가 지나가는 순서](diagrams/emon-sdk-request-flow.svg)
+
+미들웨어는 단계 순서대로 줄을 선다. 요청은 위에서 아래로 내려가고, 응답은 같은 줄을 거꾸로 올라온다.
+
+1. initialize: 로깅. 내려갈 때는 그냥 넘기고, 응답이 올라오면 입출력을 기록한다. sensitive 필드는 가린다.
+2. serialize: Protocol이 입력 객체를 HTTP 요청으로 바꾼다.
+3. build: 환경 가드가 test 환경이면 `_test` 경로로 바꾸고, 인증 헤더를 붙인다.
+4. finalizeRequest: 재시도. 5xx나 연결 실패면 잠깐 쉬고 아래 단계를 다시 부른다.
+5. 맨 아래의 HTTP 핸들러가 실제로 emon에 보낸다.
+6. deserialize: 응답이 올라오면 Protocol이 본문을 출력 객체로 바꾼다. 실패 응답이면 모델링된 예외를 던진다.
+
+돌아온 출력에는 `$metadata`가 붙는다. 몇 번 시도했는지(`attempts`), HTTP 상태 코드가 무엇이었는지 여기서 볼 수 있다.
+
+### 이렇게 나눈 이유
+
+로깅, 재시도, 환경 가드, 인증 헤더는 모든 API에 똑같이 필요하다. 이걸 미들웨어에 한 번만 두면, 호출하는 곳마다 try/catch와 로그와 가드를 따로 쓰지 않아도 된다. emon API가 하나 늘면 Command 하나와 스키마만 추가한다.
+
+OTP처럼 규칙이 다른 API는 그 Client의 설정만 바꾼다. OTP Client는 재시도를 1회로 고정한다. 같은 미들웨어 줄을 쓰면서도 정책은 Client마다 다르게 가져갈 수 있다.
 
 ## 구조
 
@@ -193,7 +236,6 @@ client-sso와 같은 자리에 같은 역할의 파일을 뒀다. `<svc>`는 `hi
 | 이 PoC | client-sso | 역할 |
 |---|---|---|
 | `src/<svc>/Emon*Client.ts` | `SSOClient.ts` | config 타입, `resolveXConfig` 체인, `middlewareStack.use(...)` |
-| `src/hist/EmonHist.ts`<br>`src/otp/EmonOtp.ts`<br>`src/substitute-auth/EmonSubstituteAuth.ts` | `SSO.ts` | `createAggregatedClient`로 `postScoreHist()` 같은 메서드를 붙인다 |
 | `src/<svc>/commandBuilder.ts` | `commandBuilder.ts` | `makeBuilder`로 Command 팩토리를 만든다 |
 | `src/<svc>/commands/*.ts` | `commands/*.ts` | 오퍼레이션별 Command 클래스 |
 | `src/<svc>/schemas/schemas_0.ts` | `schemas/schemas_0.ts` | static schema 배열과 `TypeRegistry.registerError` |
@@ -219,21 +261,21 @@ client-sso에 있지만 뺀 것은 다음과 같다. emon에는 의미가 없거
 1. sigv4와 httpAuthScheme
 2. region, user-agent, host-header, recursion-detection
 3. pagination, runtimeExtensions
-4. 브라우저와 React Native용 runtimeConfig
-5. CJS 빌드, TS 3.4용 타입
+4. `SSO.ts` 같은 메서드형 클라이언트(`createAggregatedClient`). v2 SDK 사용자를 위한 호환 장치라, 처음 만드는 SDK에는 필요 없다. 호출 방식은 `client.send(new ...Command())` 하나로 통일했다.
+5. 브라우저와 React Native용 runtimeConfig
+6. CJS 빌드, TS 3.4용 타입
 
 ## 결과
 
-동작은 한다. 오퍼레이션 4개를 AWS 최신 구조로 만들었고 테스트 40개가 통과한다. 그런데 손으로 쓰고 유지하기에는 비용이 크다. `src`가 약 2,400줄이다. 같은 일을 하는 기존 연동 코드는 100줄 남짓이다.
+동작은 한다. 오퍼레이션 4개를 AWS 최신 구조로 만들었고 테스트 37개가 통과한다. 그런데 손으로 쓰고 유지하기에는 비용이 크다. `src`가 약 2,300줄이다. 같은 일을 하는 기존 연동 코드는 100줄 남짓이다.
 
 ### 내부 API 의존
 
-뼈대가 되는 함수 넷이 모두 `@internal`이다. 이 넷을 빼면 구조가 성립하지 않는다.
+뼈대가 되는 함수 셋이 모두 `@internal`이다. 이 셋을 빼면 구조가 성립하지 않는다.
 
 1. `makeBuilder`: Command 팩토리
 2. `getSchemaSerdePlugin`: 스키마 기반 직렬화 미들웨어
-3. `createAggregatedClient`: 메서드형 클라이언트
-4. `resolveRetryConfig`: 재시도 설정
+3. `resolveRetryConfig`: 재시도 설정
 
 이 밖에 `collectBody`, `extendedEncodeURIComponent`, `getSmithyContext`, `normalizeProvider`, `NoOpLogger`, `parseUrl`, `HttpRequest`도 `@internal`이다. 패치 버전에서도 깨질 수 있어서 `@smithy/core`를 정확한 버전(3.42.1)으로 고정했다.
 

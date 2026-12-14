@@ -4,7 +4,6 @@
  * @packageDocumentation
  */
 export * from "./EmonSubstituteAuthClient.js";
-export * from "./EmonSubstituteAuth.js";
 export type { ClientInputEndpointParameters } from "./endpoint/EndpointParameters.js";
 export * from "./commands/index.js";
 export { Command as $Command } from "@smithy/core/client";

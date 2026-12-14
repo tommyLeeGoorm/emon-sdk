@@ -1,0 +1,157 @@
+{
+  "type": "sequence",
+  "autonumber": true,
+  "participants": [
+    {
+      "id": "app",
+      "label": "앱 코드",
+      "caption": "데이터 처리 서버"
+    },
+    {
+      "id": "client",
+      "label": "EmonHistClient",
+      "caption": "설정, 미들웨어 줄"
+    },
+    {
+      "id": "logger",
+      "label": "로깅",
+      "caption": "initialize 단계"
+    },
+    {
+      "id": "proto",
+      "label": "EmonJsonProtocol",
+      "caption": "serialize, deserialize 단계"
+    },
+    {
+      "id": "guard",
+      "label": "환경 가드, 인증 헤더",
+      "caption": "build 단계"
+    },
+    {
+      "id": "retry",
+      "label": "재시도",
+      "caption": "finalizeRequest 단계"
+    },
+    {
+      "id": "http",
+      "label": "HTTP 핸들러",
+      "caption": "실제 전송"
+    },
+    {
+      "id": "emon",
+      "label": "emon",
+      "caption": "emonapi-server",
+      "kind": "external"
+    }
+  ],
+  "messages": [
+    {
+      "from": "app",
+      "to": "client",
+      "label": "send(new PostScoreHistCommand({ dataList }))",
+      "highlight": true
+    },
+    {
+      "from": "client",
+      "to": "logger",
+      "label": "미들웨어를 줄 세워 첫 단계 호출"
+    },
+    {
+      "from": "logger",
+      "to": "proto",
+      "label": "그대로 넘김 (로그는 돌아올 때)"
+    },
+    {
+      "from": "proto",
+      "to": "proto",
+      "label": "입력 객체를 HTTP 요청으로: POST /score_hist, JSON 본문"
+    },
+    {
+      "from": "proto",
+      "to": "guard",
+      "label": "HTTP 요청"
+    },
+    {
+      "from": "guard",
+      "to": "guard",
+      "label": "test면 /score_hist_test로, API 키 헤더 붙임"
+    },
+    {
+      "from": "guard",
+      "to": "retry",
+      "label": "HTTP 요청"
+    },
+    {
+      "from": "retry",
+      "to": "http",
+      "label": "1번째 시도"
+    },
+    {
+      "from": "http",
+      "to": "emon",
+      "label": "POST https://emonapi-server.../score_hist"
+    },
+    {
+      "from": "emon",
+      "to": "http",
+      "label": "503",
+      "style": "dashed"
+    },
+    {
+      "from": "http",
+      "to": "retry",
+      "label": "503 응답",
+      "style": "dashed"
+    },
+    {
+      "from": "retry",
+      "to": "retry",
+      "label": "5xx는 재시도 대상. 잠깐 쉬고 다시"
+    },
+    {
+      "from": "retry",
+      "to": "http",
+      "label": "2번째 시도"
+    },
+    {
+      "from": "http",
+      "to": "emon",
+      "label": "POST 다시"
+    },
+    {
+      "from": "emon",
+      "to": "http",
+      "label": "200",
+      "style": "dashed"
+    },
+    {
+      "from": "http",
+      "to": "proto",
+      "label": "HTTP 응답 (가드, 재시도를 거꾸로 지남)",
+      "style": "dashed"
+    },
+    {
+      "from": "proto",
+      "to": "proto",
+      "label": "본문을 출력 객체로. 400이면 EmonHistValidationException"
+    },
+    {
+      "from": "proto",
+      "to": "logger",
+      "label": "출력 객체",
+      "style": "dashed"
+    },
+    {
+      "from": "logger",
+      "to": "logger",
+      "label": "입출력을 로그에 (민감 필드는 가림)"
+    },
+    {
+      "from": "logger",
+      "to": "app",
+      "label": "{ ...출력, $metadata: { httpStatusCode: 200, attempts: 2 } }",
+      "style": "dashed",
+      "highlight": true
+    }
+  ]
+}

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  EmonSubstituteAuth,
   EmonSubstituteAuthClient,
   EmonSubstituteAuthServiceException,
   PostSubstituteAuthCommand,
@@ -89,12 +88,6 @@ describe("EmonSubstituteAuthClient", () => {
     const out = await client.send(new PostSubstituteAuthCommand(input));
     expect(out.retVal).toBe("101");
     expect(out.$metadata.httpStatusCode).toBe(200);
-  });
-
-  it("집계 클라이언트 client.postSubstituteAuth() 가 동작한다", async () => {
-    const { handler } = createFakeHandler([{ statusCode: 200, body: text101 }]);
-    const client = new EmonSubstituteAuth({ endpoint, environment: "production", requestHandler: handler });
-    expect((await client.postSubstituteAuth(input)).retVal).toBe("101");
   });
 
   it.each([
