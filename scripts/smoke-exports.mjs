@@ -2,7 +2,7 @@
 // 사용: pnpm build && node scripts/smoke-exports.mjs
 import assert from "node:assert/strict";
 
-const pkg = process.argv[2] ?? "@goorm-dev/emon-sdk-poc";
+const pkg = process.argv[2] ?? "emon-sdk";
 
 const hist = await import(`${pkg}/hist`);
 const otp = await import(`${pkg}/otp`);

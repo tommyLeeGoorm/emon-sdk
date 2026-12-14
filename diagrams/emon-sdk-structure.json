@@ -1,0 +1,228 @@
+{
+  "type": "graph",
+  "direction": "DOWN",
+  "groups": [
+    {
+      "id": "pkg",
+      "label": "packages/emon-sdk"
+    },
+    {
+      "id": "hist",
+      "label": "/hist",
+      "parent": "pkg"
+    },
+    {
+      "id": "otp",
+      "label": "/otp",
+      "parent": "pkg"
+    },
+    {
+      "id": "sub",
+      "label": "/substitute-auth",
+      "parent": "pkg"
+    },
+    {
+      "id": "shared",
+      "label": "shared (세 클라이언트 공용)",
+      "parent": "pkg"
+    },
+    {
+      "id": "deps",
+      "label": "외부 의존성"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "h_cmd",
+      "label": "Commands",
+      "group": "hist",
+      "caption": "PostScoreHist, PostUserHist",
+      "icon": false
+    },
+    {
+      "id": "h_client",
+      "label": "EmonHistClient",
+      "group": "hist",
+      "caption": "설정 체인, 미들웨어 스택",
+      "icon": false,
+      "highlight": true
+    },
+    {
+      "id": "h_mw",
+      "label": "인증 헤더, 환경 가드",
+      "group": "hist",
+      "caption": "API 키 헤더, _test 경로",
+      "icon": false
+    },
+    {
+      "id": "h_proto",
+      "label": "EmonJsonProtocol",
+      "group": "hist",
+      "caption": "JSON 요청, JSON 응답",
+      "icon": false
+    },
+    {
+      "id": "h_err",
+      "label": "Errors",
+      "group": "hist",
+      "caption": "Validation, Unauthorized",
+      "icon": false
+    },
+    {
+      "id": "o_cmd",
+      "label": "Commands",
+      "group": "otp",
+      "caption": "VerifyOtp",
+      "icon": false
+    },
+    {
+      "id": "o_client",
+      "label": "EmonOtpClient",
+      "group": "otp",
+      "caption": "재시도 1회 고정",
+      "icon": false,
+      "highlight": true
+    },
+    {
+      "id": "o_proto",
+      "label": "EmonFormJsonProtocol",
+      "group": "otp",
+      "caption": "form 요청, JSON 응답",
+      "icon": false
+    },
+    {
+      "id": "o_err",
+      "label": "Errors",
+      "group": "otp",
+      "caption": "OtpAttemptLimitExceeded, InvalidOtp",
+      "icon": false
+    },
+    {
+      "id": "s_cmd",
+      "label": "Commands",
+      "group": "sub",
+      "caption": "PostSubstituteAuth",
+      "icon": false
+    },
+    {
+      "id": "s_client",
+      "label": "EmonSubstituteAuthClient",
+      "group": "sub",
+      "caption": "기본 재시도 1회",
+      "icon": false,
+      "highlight": true
+    },
+    {
+      "id": "s_proto",
+      "label": "EmonFormXmlProtocol",
+      "group": "sub",
+      "caption": "form 요청, XML 응답",
+      "icon": false
+    },
+    {
+      "id": "s_err",
+      "label": "Errors",
+      "group": "sub",
+      "caption": "SubstituteAuthRejected",
+      "icon": false
+    },
+    {
+      "id": "sh_env",
+      "label": "endpoint, environment",
+      "group": "shared",
+      "caption": "기본 URL 표, test 환경 격리",
+      "icon": false
+    },
+    {
+      "id": "sh_form",
+      "label": "FormShapeSerializer",
+      "group": "shared",
+      "caption": "form 직렬화",
+      "icon": false
+    },
+    {
+      "id": "sh_log",
+      "label": "logger, secret, omitSdkHeaders",
+      "group": "shared",
+      "caption": "로그 마스킹, 키 감추기, AWS 헤더 제거",
+      "icon": false
+    },
+    {
+      "id": "smithy",
+      "label": "@smithy/core",
+      "kind": "external",
+      "group": "deps",
+      "caption": "Client, Command, 미들웨어, 재시도"
+    },
+    {
+      "id": "fxp",
+      "label": "fast-xml-parser",
+      "kind": "external",
+      "group": "deps",
+      "caption": "XML 파싱"
+    }
+  ],
+  "edges": [
+    {
+      "from": "h_cmd",
+      "to": "h_client",
+      "label": "send"
+    },
+    {
+      "from": "h_client",
+      "to": "h_mw"
+    },
+    {
+      "from": "h_mw",
+      "to": "h_proto"
+    },
+    {
+      "from": "h_proto",
+      "to": "h_err",
+      "label": "실패 시"
+    },
+    {
+      "from": "o_cmd",
+      "to": "o_client",
+      "label": "send"
+    },
+    {
+      "from": "o_client",
+      "to": "o_proto"
+    },
+    {
+      "from": "o_proto",
+      "to": "o_err",
+      "label": "실패 시"
+    },
+    {
+      "from": "s_cmd",
+      "to": "s_client",
+      "label": "send"
+    },
+    {
+      "from": "s_client",
+      "to": "s_proto"
+    },
+    {
+      "from": "s_proto",
+      "to": "s_err",
+      "label": "실패 시"
+    },
+    {
+      "from": "o_proto",
+      "to": "sh_form",
+      "style": "dashed"
+    },
+    {
+      "from": "s_proto",
+      "to": "sh_form",
+      "style": "dashed"
+    },
+    {
+      "from": "s_proto",
+      "to": "fxp",
+      "style": "dashed"
+    }
+  ]
+}

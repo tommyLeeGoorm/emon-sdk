@@ -1,5 +1,5 @@
 {
-  "name": "@goorm-dev/emon-sdk-poc",
+  "name": "emon-sdk",
   "version": "0.0.0",
   "private": true,
   "description": "emon(HRD-Net 연동) SDK를 aws-sdk-js-v3 최신 클라이언트 구조로 손으로 써 보는 버릴 PoC",

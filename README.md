@@ -1,4 +1,4 @@
-# emon-sdk-poc
+# emon-sdk
 
 > 최종 수정일: 2026-12-14
 
@@ -10,9 +10,9 @@ emon은 서비스마다 호스트와 프로토콜이 다르다. AWS도 서비스
 
 | 서브패스 | 클라이언트 | 요청과 응답 | 오퍼레이션 | 재시도 |
 |---|---|---|---|---|
-| `@goorm-dev/emon-sdk-poc/hist` | `EmonHistClient`, `EmonHist` | JSON 요청, JSON 응답 | `score_hist`, `user_hist` 전송 | 기본 3회 |
-| `@goorm-dev/emon-sdk-poc/otp` | `EmonOtpClient`, `EmonOtp` | form 요청, JSON 응답 | mOTP 인증 | 1회 고정. 다른 값을 넣으면 생성할 때 에러가 난다 |
-| `@goorm-dev/emon-sdk-poc/substitute-auth` | `EmonSubstituteAuthClient`, `EmonSubstituteAuth` | form 요청, XML 응답 | 대체인증 결과 전송(`pSubOtpLog.jsp`) | 기본 1회. 설정으로 올릴 수 있다 |
+| `emon-sdk/hist` | `EmonHistClient`, `EmonHist` | JSON 요청, JSON 응답 | `score_hist`, `user_hist` 전송 | 기본 3회 |
+| `emon-sdk/otp` | `EmonOtpClient`, `EmonOtp` | form 요청, JSON 응답 | mOTP 인증 | 1회 고정. 다른 값을 넣으면 생성할 때 에러가 난다 |
+| `emon-sdk/substitute-auth` | `EmonSubstituteAuthClient`, `EmonSubstituteAuth` | form 요청, XML 응답 | 대체인증 결과 전송(`pSubOtpLog.jsp`) | 기본 1회. 설정으로 올릴 수 있다 |
 
 OTP는 재시도하면 안 된다. 요청이 멱등하지 않고, emon이 실패 횟수를 세서 5회가 되면 잠근다(`AP009`).\
 대체인증 결과 전송은 데이터 처리 서버가 DB를 폴링해 다시 보낸다. SDK까지 재시도하면 시도 횟수가 곱으로 늘어나서 기본값을 1로 뒀다.
@@ -49,12 +49,12 @@ import {
   VerifyOtpCommand,
   OtpAttemptLimitExceededException,
   InvalidOtpException,
-} from "@goorm-dev/emon-sdk-poc/otp";
+} from "emon-sdk/otp";
 import {
   EmonSubstituteAuthClient,
   PostSubstituteAuthCommand,
   SubstituteAuthRejectedException,
-} from "@goorm-dev/emon-sdk-poc/substitute-auth";
+} from "emon-sdk/substitute-auth";
 
 const otp = new EmonOtpClient({ environment });
 const substituteAuth = new EmonSubstituteAuthClient({ environment });
@@ -102,12 +102,12 @@ hist 배치 전송과 PASS 결과 재전송을 맡는다. 지금은 hist를 KDC 
 KDT도 연동할 수 있게 열어 둔다. SDK는 사업 구분을 모르고 인증 정보만 받으므로, KDT 인증 정보로 `EmonHist` 인스턴스를 하나 더 만들면 된다.
 
 ```ts
-import { EmonHist } from "@goorm-dev/emon-sdk-poc/hist";
+import { EmonHist } from "emon-sdk/hist";
 import {
   EmonSubstituteAuthClient,
   PostSubstituteAuthCommand,
   SubstituteAuthRejectedException,
-} from "@goorm-dev/emon-sdk-poc/substitute-auth";
+} from "emon-sdk/substitute-auth";
 
 const kdcHist = new EmonHist({ environment, credentials: kdcCredentials });
 const substituteAuth = new EmonSubstituteAuthClient({ environment });
@@ -183,6 +183,10 @@ const hist = new EmonHist({ environment: "test", credentials, endpoint: "http://
 그림 원본은 `diagrams/emon-sdk-usage.json`이다. 고치면 draftr로 다시 그린다.
 
 ## 구조
+
+![emon SDK 구조](diagrams/emon-sdk-structure.svg)
+
+서브패스마다 Command, Client, Protocol, Errors가 한 벌씩 있다. Command를 Client로 보내면 Protocol이 요청을 만들고 응답을 읽는다. 실패하면 모델링된 에러를 던진다. 세 클라이언트 모두 `@smithy/core`의 Client와 미들웨어 스택 위에서 돌고, `shared`의 기본 URL 표, 환경 검사, 로그 마스킹을 같이 쓴다. 그림 원본은 `diagrams/emon-sdk-structure.json`이다.
 
 client-sso와 같은 자리에 같은 역할의 파일을 뒀다. `<svc>`는 `hist`, `otp`, `substitute-auth` 중 하나다.
 
