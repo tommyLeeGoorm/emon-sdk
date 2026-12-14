@@ -29,6 +29,8 @@
     "build:types": "rm -rf dist-types && tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "typecheck:d": "tsc -p tsconfig.d.json",
+    "test:d": "vitest run --config vitest.d.config.ts",
     "smoke": "node scripts/smoke-exports.mjs"
   },
   "dependencies": {

@@ -2,7 +2,7 @@
 
 > 최종 수정일: 2026-12-14
 
-emon SDK를 aws-sdk-js-v3의 최신 클라이언트 구조 그대로 손으로 쓰고, 런타임은 `@smithy/core`에 맡길 수 있는지 확인하는 PoC다. 확인이 끝나면 버린다. 운영 코드에 쓰지 않는다.
+emon SDK를 aws-sdk-js-v3의 최신 클라이언트 구조 그대로 손으로 쓰고, 런타임은 `@smithy/core`에 맡길 수 있는지 확인하는 PoC다. 같은 기능을 Node 내장 `fetch` 위의 얇은 클라이언트로도 만들어 둘을 비교했다(`src-d/`, 결과는 [B와 D 비교](#b와-d-비교)). 확인이 끝나면 버린다. 운영 코드에 쓰지 않는다.
 
 ## 클라이언트
 
@@ -229,7 +229,20 @@ OTP처럼 규칙이 다른 API는 그 Client의 설정만 바꾼다. OTP Client�
 
 ![emon SDK 구조](diagrams/emon-sdk-structure.svg)
 
-서브패스마다 Command, Client, Protocol, Errors가 한 벌씩 있다. Command를 Client로 보내면 Protocol이 요청을 만들고 응답을 읽는다. 실패하면 모델링된 에러를 던진다. 세 클라이언트 모두 `@smithy/core`의 Client와 미들웨어 스택 위에서 돌고, `shared`의 기본 URL 표, 환경 검사, 로그 마스킹을 같이 쓴다. 그림 원본은 `diagrams/emon-sdk-structure.json`이다.
+`emon-sdk/hist`의 `PostScoreHistCommand` 하나를 예로 그렸다. 클라이언트는 두 시점에 일한다.
+
+1. 생성할 때: 설정 해석 체인이 앱이 넘긴 값과 기본값을 합친다. 각 단계는 앞 단계 결과에 필드를 더한다. 여기서 environment가 없으면 에러가 나고, apiKey는 로그에 찍히지 않게 감싸진다.
+2. send할 때: Command를 미들웨어 줄에 태운다. 미들웨어는 생성할 때 해석한 설정을 읽는다.
+
+otp와 substitute-auth도 모양이 같다. 다른 점은 다음과 같다.
+
+| 서브패스 | Protocol | 인증 헤더, 환경 가드 | 재시도 |
+|---|---|---|---|
+| `hist` | `EmonJsonProtocol` (JSON, JSON) | 있다 | 최대 3회 |
+| `otp` | `EmonFormJsonProtocol` (form, JSON) | 없다. test 환경에서는 가짜 핸들러나 목 서버 주소가 있어야 생성된다 | 1회 고정 |
+| `substitute-auth` | `EmonFormXmlProtocol` (form, XML) | 없다. otp와 같다 | 기본 1회 |
+
+그림 원본은 `diagrams/emon-sdk-structure.json`이다.
 
 client-sso와 같은 자리에 같은 역할의 파일을 뒀다. `<svc>`는 `hist`, `otp`, `substitute-auth` 중 하나다.
 
@@ -310,6 +323,35 @@ AWS가 Command마다 직렬화 함수를 두던 구조에서 스키마 기반으
 2. 구조만 가져온다. Client, Command, `ServiceException`(`$fault`, `$metadata`), 미들웨어 스택, config resolver 체인은 그대로 쓰고, 런타임은 작게 직접 쓴다. 직렬화는 Command마다 함수를 둔다. 위에서 AWS 전제를 걷어내려고 쓴 코드가 전부 필요 없어진다.
 3. Smithy 모델로 emon API를 정의하고 코드를 생성한다. 오퍼레이션이 많이 늘어날 때 맞는 방법이다.
 
+### B와 D 비교
+
+`src/`(이하 B)와 같은 동작을 Node 내장 `fetch` 위의 얇은 클라이언트로 다시 만들었다(`src-d/`, 이하 D). B 테스트 37개가 확인하는 동작을 D에서도 하나씩 확인한다. D에는 B에서 `@smithy/core`가 대신 해 주던 재시도, 타임아웃, 취소를 직접 확인하는 테스트 8개가 더 있다.
+
+| 항목 | B | D |
+|---|---|---|
+| 소스 | 55개 파일, 2,306줄 (코드 1,668줄) | 23개 파일, 약 950줄 (코드 약 740줄) |
+| 런타임 의존성 | `@smithy/core`, `@smithy/node-http-handler`, `fast-xml-parser` | `fast-xml-parser` |
+| 설치 크기 | 약 9.3MB | 약 2.2MB |
+| hist에 API 하나 추가 | 5개 파일, 약 75줄 | 2개 파일, 약 30줄 |
+| 새 서비스 하나 추가 | 15개 파일, 약 570줄 | 5개 파일, 약 180줄 |
+| `@internal` API 의존 | 3개 | 없음 |
+| 호출 방식 | `client.send(new PostScoreHistCommand(input))` | `client.postScoreHist(input)` |
+
+코드 줄은 빈 줄과 주석을 뺀 줄이다. D의 줄 수에는 재시도, 백오프, 타임아웃, 취소를 직접 쓴 코드(`src-d/shared/`)가 들어 있다. B는 같은 일을 `@smithy/core`에 맡긴다.
+
+D에서는 B가 AWS 전제를 걷어내려고 쓴 코드가 모두 필요 없다. `omitSdkHeaders`, `ignoreConfiguredEndpointUrls`, 빈 XML 코덱, 부모 예외 이름 규칙이 그렇다. 요청 한 건의 흐름은 `src-d/shared/http.ts` 한 파일에서 위에서 아래로 읽힌다.
+
+D가 B보다 못한 점은 다음과 같다.
+
+1. 미들웨어 스택이 없다. 트레이싱이나 메트릭은 주입한 `fetch`를 감싸서 넣을 수 있다. 직렬화 전후에 끼어들려면 클라이언트 코드를 고쳐야 한다.
+2. 연결 풀(keepAlive, 최대 연결 수, 프록시)을 설정할 수 없다. Node 전역 `fetch`의 기본 풀을 쓴다. 설정하려면 `undici` 의존성이 필요하다.
+3. 재시도 토큰 버킷, `Retry-After`, 429 재시도가 없다. 긴 장애는 워커가 맡으므로 SDK 재시도는 짧게 두는 편이 맞다.
+4. 필드 표, 경로, 민감 필드 목록이 클라이언트마다 상수로 흩어져 있다. B는 스키마 한 곳에서 직렬화, 역직렬화, 로그 마스킹을 모두 뽑는다. D는 이 셋을 사람이 맞춰야 한다.
+
+B는 스키마에 없는 필드를 직렬화할 때 버린다. D도 같게 만들었다. 호출하는 쪽이 DB 문서를 통째로 넘겨도 `_id`나 다른 개인정보가 emon으로 나가지 않는다. hist는 `itemFields`, otp와 substitute-auth는 form 필드 표에 있는 것만 보낸다.
+
+emon API는 4개이고, Node 서버에서만 쓰고, 재시도 정책은 서비스가 정한다. 이 조건에서는 B의 미들웨어 확장점과 스키마 일관성이 2.5배 코드와 `@internal` 의존을 감수할 만큼 필요하지 않다. 그래서 D를 바탕으로 SDK를 만드는 쪽을 권한다.
+
 ## 미결 사항
 
 실제 SDK로 옮기기 전에 확인해야 한다.
@@ -336,6 +378,8 @@ pnpm exec vitest run
 pnpm exec tsc -p tsconfig.types.json
 pnpm exec tsc -p tsconfig.es.json
 pnpm smoke
+pnpm typecheck:d
+pnpm test:d
 ```
 
-테스트는 가짜 `requestHandler`만 쓰고 네트워크를 타지 않는다. `pnpm smoke`는 빌드 산출물을 서브패스로 불러와 클라이언트를 만들어 본다. 자동 수정형 lint 스크립트는 없다.
+테스트는 가짜 `requestHandler`(D는 가짜 `fetch`)만 쓰고 네트워크를 타지 않는다. `pnpm smoke`는 빌드 산출물을 서브패스로 불러와 클라이언트를 만들어 본다. 자동 수정형 lint 스크립트는 없다.

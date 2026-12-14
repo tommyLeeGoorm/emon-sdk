@@ -3,226 +3,219 @@
   "direction": "DOWN",
   "groups": [
     {
-      "id": "pkg",
-      "label": "packages/emon-sdk"
+      "id": "app",
+      "label": "앱 코드"
     },
     {
-      "id": "hist",
-      "label": "/hist",
-      "parent": "pkg"
+      "id": "what",
+      "label": "Command"
     },
     {
-      "id": "otp",
-      "label": "/otp",
-      "parent": "pkg"
+      "id": "cfg",
+      "label": "설정 해석"
     },
     {
-      "id": "sub",
-      "label": "/substitute-auth",
-      "parent": "pkg"
-    },
-    {
-      "id": "shared",
-      "label": "shared (세 클라이언트 공용)",
-      "parent": "pkg"
-    },
-    {
-      "id": "deps",
-      "label": "외부 의존성"
+      "id": "mw",
+      "label": "미들웨어 줄"
     }
   ],
   "nodes": [
     {
-      "id": "h_cmd",
-      "label": "Commands",
-      "group": "hist",
-      "caption": "PostScoreHist, PostUserHist",
-      "icon": false
+      "id": "a_new",
+      "label": "new EmonHistClient({ environment, credentials })",
+      "group": "app",
+      "caption": "한 번 만들어 재사용한다"
     },
     {
-      "id": "h_client",
-      "label": "EmonHistClient",
-      "group": "hist",
-      "caption": "설정 체인, 미들웨어 스택",
-      "icon": false,
+      "id": "a_send",
+      "label": "client.send(new PostScoreHistCommand({ dataList }))",
+      "group": "app",
+      "caption": "보낼 때마다 Command를 새로 만든다",
       "highlight": true
     },
     {
-      "id": "h_mw",
-      "label": "인증 헤더, 환경 가드",
-      "group": "hist",
-      "caption": "API 키 헤더, _test 경로",
-      "icon": false
+      "id": "cmd",
+      "label": "PostScoreHistCommand",
+      "group": "what",
+      "caption": "commands/. 입력과 스키마를 묶은 요청 한 건"
     },
     {
-      "id": "h_proto",
-      "label": "EmonJsonProtocol",
-      "group": "hist",
-      "caption": "JSON 요청, JSON 응답",
-      "icon": false
+      "id": "schema",
+      "label": "PostScoreHist$",
+      "group": "what",
+      "caption": "schemas/. POST /score_hist, test면 /score_hist_test"
     },
     {
-      "id": "h_err",
-      "label": "Errors",
-      "group": "hist",
-      "caption": "Validation, Unauthorized",
-      "icon": false
+      "id": "models",
+      "label": "입출력 타입, 에러 클래스",
+      "group": "what",
+      "caption": "models/. 400 Validation, 401 Unauthorized"
     },
     {
-      "id": "o_cmd",
-      "label": "Commands",
-      "group": "otp",
-      "caption": "VerifyOtp",
-      "icon": false
+      "id": "c_rt",
+      "label": "runtimeConfig",
+      "group": "cfg",
+      "caption": "기본값: 프로토콜, HTTP 핸들러, 로거"
     },
     {
-      "id": "o_client",
-      "label": "EmonOtpClient",
-      "group": "otp",
-      "caption": "재시도 1회 고정",
-      "icon": false,
+      "id": "c_env",
+      "label": "resolveEmonEnvironmentConfig",
+      "group": "cfg",
+      "caption": "environment 필수 (production, test)"
+    },
+    {
+      "id": "c_cred",
+      "label": "resolveEmonCredentialsConfig",
+      "group": "cfg",
+      "caption": "apiKey를 로그에 안 찍히게 감싼다"
+    },
+    {
+      "id": "c_retry",
+      "label": "resolveRetryConfig",
+      "group": "cfg",
+      "caption": "최대 3회 (OTP는 1회 고정)"
+    },
+    {
+      "id": "c_ep",
+      "label": "resolveEndpointConfig",
+      "group": "cfg",
+      "caption": "기본 URL 표에서 emonapi-server 주소"
+    },
+    {
+      "id": "m_log",
+      "label": "initialize: 로깅",
+      "group": "mw",
+      "caption": "응답이 오면 입출력 기록, 민감 필드 가림"
+    },
+    {
+      "id": "m_ser",
+      "label": "serialize: EmonJsonProtocol",
+      "group": "mw",
+      "caption": "입력을 POST 요청과 JSON 본문으로"
+    },
+    {
+      "id": "m_env",
+      "label": "build: 환경 가드",
+      "group": "mw",
+      "caption": "test면 _test 경로로 바꾼다"
+    },
+    {
+      "id": "m_cred",
+      "label": "build: 인증 헤더",
+      "group": "mw",
+      "caption": "X-TQIAPI-HEADER, X-TQIAPI-USER"
+    },
+    {
+      "id": "m_retry",
+      "label": "finalizeRequest: 재시도",
+      "group": "mw",
+      "caption": "5xx, 연결 실패면 쉬었다가 아래를 다시 부른다",
       "highlight": true
     },
     {
-      "id": "o_proto",
-      "label": "EmonFormJsonProtocol",
-      "group": "otp",
-      "caption": "form 요청, JSON 응답",
-      "icon": false
+      "id": "m_omit",
+      "label": "finalizeRequest: AWS 헤더 제거",
+      "group": "mw",
+      "caption": "amz-sdk-* 헤더를 시도마다 지운다"
     },
     {
-      "id": "o_err",
-      "label": "Errors",
-      "group": "otp",
-      "caption": "OtpAttemptLimitExceeded, InvalidOtp",
-      "icon": false
+      "id": "m_de",
+      "label": "deserialize: EmonJsonProtocol",
+      "group": "mw",
+      "caption": "응답을 출력 객체로, 실패면 에러 클래스로"
     },
     {
-      "id": "s_cmd",
-      "label": "Commands",
-      "group": "sub",
-      "caption": "PostSubstituteAuth",
-      "icon": false
+      "id": "m_http",
+      "label": "HTTP 핸들러",
+      "group": "mw",
+      "caption": "NodeHttpHandler. 실제 전송"
     },
     {
-      "id": "s_client",
-      "label": "EmonSubstituteAuthClient",
-      "group": "sub",
-      "caption": "기본 재시도 1회",
-      "icon": false,
-      "highlight": true
-    },
-    {
-      "id": "s_proto",
-      "label": "EmonFormXmlProtocol",
-      "group": "sub",
-      "caption": "form 요청, XML 응답",
-      "icon": false
-    },
-    {
-      "id": "s_err",
-      "label": "Errors",
-      "group": "sub",
-      "caption": "SubstituteAuthRejected",
-      "icon": false
-    },
-    {
-      "id": "sh_env",
-      "label": "endpoint, environment",
-      "group": "shared",
-      "caption": "기본 URL 표, test 환경 격리",
-      "icon": false
-    },
-    {
-      "id": "sh_form",
-      "label": "FormShapeSerializer",
-      "group": "shared",
-      "caption": "form 직렬화",
-      "icon": false
-    },
-    {
-      "id": "sh_log",
-      "label": "logger, secret, omitSdkHeaders",
-      "group": "shared",
-      "caption": "로그 마스킹, 키 감추기, AWS 헤더 제거",
-      "icon": false
-    },
-    {
-      "id": "smithy",
-      "label": "@smithy/core",
+      "id": "emon",
+      "label": "emonapi-server",
       "kind": "external",
-      "group": "deps",
-      "caption": "Client, Command, 미들웨어, 재시도"
-    },
-    {
-      "id": "fxp",
-      "label": "fast-xml-parser",
-      "kind": "external",
-      "group": "deps",
-      "caption": "XML 파싱"
+      "caption": "/api/v2/score_hist"
     }
   ],
   "edges": [
     {
-      "from": "h_cmd",
-      "to": "h_client",
-      "label": "send"
+      "from": "a_new",
+      "to": "c_rt",
+      "label": "생성"
     },
     {
-      "from": "h_client",
-      "to": "h_mw"
+      "from": "c_rt",
+      "to": "c_env"
     },
     {
-      "from": "h_mw",
-      "to": "h_proto"
+      "from": "c_env",
+      "to": "c_cred"
     },
     {
-      "from": "h_proto",
-      "to": "h_err",
-      "label": "실패 시"
+      "from": "c_cred",
+      "to": "c_retry"
     },
     {
-      "from": "o_cmd",
-      "to": "o_client",
-      "label": "send"
+      "from": "c_retry",
+      "to": "c_ep"
     },
     {
-      "from": "o_client",
-      "to": "o_proto"
+      "from": "a_send",
+      "to": "cmd"
     },
     {
-      "from": "o_proto",
-      "to": "o_err",
-      "label": "실패 시"
-    },
-    {
-      "from": "s_cmd",
-      "to": "s_client",
-      "label": "send"
-    },
-    {
-      "from": "s_client",
-      "to": "s_proto"
-    },
-    {
-      "from": "s_proto",
-      "to": "s_err",
-      "label": "실패 시"
-    },
-    {
-      "from": "o_proto",
-      "to": "sh_form",
+      "from": "cmd",
+      "to": "schema",
       "style": "dashed"
     },
     {
-      "from": "s_proto",
-      "to": "sh_form",
+      "from": "schema",
+      "to": "models",
       "style": "dashed"
     },
     {
-      "from": "s_proto",
-      "to": "fxp",
-      "style": "dashed"
+      "from": "cmd",
+      "to": "m_log",
+      "label": "send"
+    },
+    {
+      "from": "c_ep",
+      "to": "m_log",
+      "style": "dashed",
+      "label": "해석된 설정"
+    },
+    {
+      "from": "m_log",
+      "to": "m_ser"
+    },
+    {
+      "from": "m_ser",
+      "to": "m_env"
+    },
+    {
+      "from": "m_env",
+      "to": "m_cred"
+    },
+    {
+      "from": "m_cred",
+      "to": "m_retry"
+    },
+    {
+      "from": "m_retry",
+      "to": "m_omit"
+    },
+    {
+      "from": "m_omit",
+      "to": "m_de"
+    },
+    {
+      "from": "m_de",
+      "to": "m_http"
+    },
+    {
+      "from": "m_http",
+      "to": "emon",
+      "label": "HTTPS"
     }
   ]
 }
