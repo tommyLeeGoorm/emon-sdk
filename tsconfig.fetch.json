@@ -4,5 +4,5 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src-d", "test-d"]
+  "include": ["src-fetch", "test-fetch"]
 }

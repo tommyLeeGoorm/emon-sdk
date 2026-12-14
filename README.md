@@ -2,7 +2,15 @@
 
 > 최종 수정일: 2026-12-14
 
-emon SDK를 aws-sdk-js-v3의 최신 클라이언트 구조 그대로 손으로 쓰고, 런타임은 `@smithy/core`에 맡길 수 있는지 확인하는 PoC다. 같은 기능을 Node 내장 `fetch` 위의 얇은 클라이언트로도 만들어 둘을 비교했다(`src-d/`, 결과는 [B와 D 비교](#b와-d-비교)). 확인이 끝나면 버린다. 운영 코드에 쓰지 않는다.
+emon SDK를 aws-sdk-js-v3의 최신 클라이언트 구조로 만들 수 있는지 확인하는 PoC다. 같은 기능을 세 가지로 만들어 비교했고, 생성기 방식으로 가기로 했다([선택](#선택)). 확인이 끝나면 버린다. 운영 코드에 쓰지 않는다.
+
+| 이름 | 위치 | 방식 |
+|---|---|---|
+| 손코드 (B) | `src/`, `test/` | aws-sdk-js-v3의 생성 코드 모양을 손으로 쓰고, 런타임은 `@smithy/core`에 맡긴다 |
+| fetch (D) | `src-fetch/`, `test-fetch/` | Node 내장 `fetch` 위의 얇은 클라이언트 |
+| 생성기 (A) | `smithy/`, `src-codegen/`, `test-codegen/` | Smithy 모델에서 smithy-typescript 생성기로 hist 클라이언트를 만들고, 손코드의 부품을 꽂는다 |
+
+아래에서 B, D, A는 이 셋을 가리킨다. 패키지 `exports`가 가리키는 것은 손코드다.
 
 ## 클라이언트
 
@@ -325,7 +333,7 @@ AWS가 Command마다 직렬화 함수를 두던 구조에서 스키마 기반으
 
 ### B와 D 비교
 
-`src/`(이하 B)와 같은 동작을 Node 내장 `fetch` 위의 얇은 클라이언트로 다시 만들었다(`src-d/`, 이하 D). B 테스트 37개가 확인하는 동작을 D에서도 하나씩 확인한다. D에는 B에서 `@smithy/core`가 대신 해 주던 재시도, 타임아웃, 취소를 직접 확인하는 테스트 8개가 더 있다.
+`src/`(이하 B)와 같은 동작을 Node 내장 `fetch` 위의 얇은 클라이언트로 다시 만들었다(`src-fetch/`, 이하 D). B 테스트 37개가 확인하는 동작을 D에서도 하나씩 확인한다. D에는 B에서 `@smithy/core`가 대신 해 주던 재시도, 타임아웃, 취소를 직접 확인하는 테스트 8개가 더 있다.
 
 | 항목 | B | D |
 |---|---|---|
@@ -337,9 +345,9 @@ AWS가 Command마다 직렬화 함수를 두던 구조에서 스키마 기반으
 | `@internal` API 의존 | 3개 | 없음 |
 | 호출 방식 | `client.send(new PostScoreHistCommand(input))` | `client.postScoreHist(input)` |
 
-표는 미들웨어를 넣기 전 기준이다. 코드 줄은 빈 줄과 주석을 뺀 줄이다. D의 줄 수에는 재시도, 백오프, 타임아웃, 취소를 직접 쓴 코드(`src-d/shared/`)가 들어 있다. B는 같은 일을 `@smithy/core`에 맡긴다.
+표는 미들웨어를 넣기 전 기준이다. 코드 줄은 빈 줄과 주석을 뺀 줄이다. D의 줄 수에는 재시도, 백오프, 타임아웃, 취소를 직접 쓴 코드(`src-fetch/shared/`)가 들어 있다. B는 같은 일을 `@smithy/core`에 맡긴다.
 
-D에서는 B가 AWS 전제를 걷어내려고 쓴 코드가 모두 필요 없다. `omitSdkHeaders`, `ignoreConfiguredEndpointUrls`, 빈 XML 코덱, 부모 예외 이름 규칙이 그렇다. 요청 한 건의 흐름은 `src-d/shared/http.ts` 한 파일에서 위에서 아래로 읽힌다.
+D에서는 B가 AWS 전제를 걷어내려고 쓴 코드가 모두 필요 없다. `omitSdkHeaders`, `ignoreConfiguredEndpointUrls`, 빈 XML 코덱, 부모 예외 이름 규칙이 그렇다. 요청 한 건의 흐름은 `src-fetch/shared/http.ts` 한 파일에서 위에서 아래로 읽힌다.
 
 D가 B보다 못한 점은 다음과 같다.
 
@@ -380,22 +388,54 @@ B에서 만들며 걸린 점은 다음과 같다.
 3. 재시도 안쪽에 끼우려면 finalizeRequest 단계에 `priority: "low"`로 넣어야 한다. 해석된 예외를 보려면 deserialize가 더 안쪽이라는 순서를 알아야 한다.
 4. 어떤 미들웨어든 원본 입력과 apiKey 헤더를 볼 수 있고, 예외를 던지면 emon 호출이 실패한다. `withTraceEvents`는 그러지 않게 만들었을 뿐, 구조가 막아 주지는 않는다.
 
+### 생성기 실험
+
+손코드(B)에서 `commands/`, `schemas/`, `models/`, `Emon*Client.ts` 같은 파일은 원래 Smithy 생성기가 만드는 코드를 손으로 흉내 낸 것이다. hist를 Smithy 모델(`smithy/model/hist.smithy`)로 정의하고 smithy-typescript 생성기로 클라이언트를 만들어(`src-codegen/`), 손코드의 부품(`EmonJsonProtocol`, 인증 헤더, 환경 가드, 로거)을 꽂아 봤다.
+
+생성기는 Java 플러그인 없이 표준 그대로 쓸 수 있다. 우리 프로토콜과 미들웨어는 생성된 클라이언트에 실행 시점 설정(`protocol`, `middlewareStack`)으로 꽂는다. 손코드의 hist 테스트 9개가 그대로 통과하고, AWS 장치가 새어 들어오지 않는지 확인하는 테스트 4개도 통과한다.
+
+| 항목 | 손코드 (`src/hist`) | 생성기 (`src-codegen/`) |
+|---|---|---|
+| 사람이 쓰는 것 | 생성 코드 모양 전부 | `.smithy` 모델 123줄, 연결 코드 74줄 |
+| 생성된 TS | 없음 | 20개 파일, 1,231줄 |
+| API 하나 추가 | 파일 5개, 약 75줄 | 모델 몇 줄 |
+
+쓴 도구는 Smithy CLI 1.74.1과 smithy-typescript-codegen 0.56.0이다. 생성 결과가 요구하는 런타임은 `@smithy/core ^3.41.1`이라 고정 버전 3.42.1과 맞는다. 생성할 때만 JDK가 필요하다.
+
+생성된 Command와 스키마는 손코드와 모양이 같다. 다른 점은 다음과 같다.
+
+1. 스키마 문자열이 상수로 압축돼 사람이 읽기 어렵다. 사람은 `.smithy` 모델만 읽는다.
+2. 생성된 Client에는 손코드에서 걷어낸 인증 스킴, 서명 미들웨어 틀, 런타임 확장, `AWS_MAX_ATTEMPTS`와 `AWS_RETRY_MODE` 환경변수 읽기가 다시 들어 있다. 연결 코드가 `maxAttempts`, `retryMode`, `ignoreConfiguredEndpointUrls`를 직접 정해서 막는다.
+3. import 경로에 확장자가 없다. Node ESM으로 빌드하면 오류가 86개 나고, CommonJS로 빌드하면 오류가 없다. aws-sdk-js-v3도 Node용으로는 CommonJS 빌드를 낸다.
+
+Java 플러그인 없이 쓰는 대가로 연결 코드에 우회가 두 개 있다.
+
+1. 생성기를 통과시키려고 모델에 표준 프로토콜 표시(`@rpcv2Json`)를 달았다. 실제로는 실행 시점에 `EmonJsonProtocol`로 바꿔 끼운다. 모델만 읽으면 emon이 rpcv2Json이라고 오해할 수 있다.
+2. 생성 결과에 커스텀 트레이트 `@emonTestPath`의 값이 나오지 않는다. 연결 코드가 생성된 스키마 배열을 불러온 직후 값을 채운다. 생성기 버전이 바뀌면 조용히 깨질 수 있다.
+
 ### 선택
 
-B로 간다. D가 코드 40%, 의존성 1개로 가볍다는 걸 측정했지만, 아래 이유로 B를 골랐다.
+생성기(A)로 간다. 손코드(B)의 장점(스키마 하나로 직렬화, 필드 걸러 내기, 로그 마스킹을 정함, 미들웨어 스택, `NodeHttpHandler`, 재시도 토큰 버킷)은 그대로 가져가면서, B의 가장 큰 위험 두 가지를 생성기가 지운다.
 
-1. 스키마 하나가 직렬화, 필드 걸러 내기, 로그 마스킹을 모두 정한다. D에서는 hist가 정의되지 않은 필드까지 보내는 문제가 실제로 나왔다.
-2. 미들웨어 스택이 기본으로 있다. trace 서비스 연동이 이미 계획돼 있다.
-3. `NodeHttpHandler`로 연결 풀, 프록시, 타임아웃을 설정할 수 있다.
-4. 재시도 토큰 버킷이 긴 장애에서 재시도가 몰리는 걸 줄인다.
+1. 스키마 숫자 배열을 사람이 손으로 쓰지 않는다. 사람은 `.smithy` 모델만 고친다.
+2. `@internal` API에 기대는 코드는 생성된 코드다. 생성기와 런타임 버전을 맞춰 다시 생성하면 내부 API 변경을 생성기가 따라간다.
 
-B의 비용은 아래 장치로 막는다.
+팀이 JDK에 익숙해서 생성할 때 JDK가 필요한 건 비용이 작다. `.smithy` 모델은 그대로 emon API 명세 문서가 된다.
 
-1. 기대는 `@internal` 동작마다 계약 테스트를 하나씩 둔다. `@smithy/core`를 올리는 PR에서 무엇이 깨졌는지 바로 보인다.
-2. 스키마와 입출력 타입을 대조하는 테스트를 둔다.
-3. 미들웨어는 관측 전용으로 한다. 등록할 때 예외를 삼키는 감싸개를 거치게 해서, 규칙을 사람이 아니라 코드가 지키게 한다.
-4. 팀원 한 명이 "새 emon API 추가하는 법" 문서만 보고 API 하나를 추가해 본다.
-5. smithy를 올릴 때 분기마다 두 번 넘게 깨지거나, 팀원이 반나절 안에 API를 추가하지 못하면 D로 옮긴다.
+손코드에서 가져가는 것은 생성기 바깥의 부품이다. `protocols/`, `hist/auth`, `hist/environment`, `otp/retry`, `shared/`가 그렇다. 손으로 쓴 생성 코드 모양(`commands/`, `schemas/`, `models/` 등)은 생성 결과로 바뀐다. 이 저장소의 손코드는 생성된 코드를 읽는 참고서로 남긴다.
+
+도입 전에 정할 것은 다음과 같다.
+
+1. 우회 두 개를 작은 Java 플러그인으로 없앨지, 연결 코드로 둘지
+2. 생성 코드를 저장소에 커밋할지. 커밋하면 CI에는 JDK가 필요 없다
+3. 패키지를 CommonJS로 낼지
+4. 생성기(smithy-typescript-codegen)와 `@smithy/core` 버전을 함께 고정하고 올리는 방법
+
+손코드에서 정한 장치 중 아래는 그대로 둔다.
+
+1. 미들웨어는 관측 전용으로 하고, 예외를 삼키는 감싸개를 거쳐서만 등록한다.
+2. 손으로 쓴 부품이 기대는 `@internal` 동작(예: `getSmithyContext().operationSchema`)에는 계약 테스트를 둔다.
+3. 팀원 한 명이 "새 emon API 추가하는 법" 문서만 보고 모델에 API 하나를 추가해 본다.
 
 ## 미결 사항
 
@@ -423,8 +463,16 @@ pnpm exec vitest run
 pnpm exec tsc -p tsconfig.types.json
 pnpm exec tsc -p tsconfig.es.json
 pnpm smoke
-pnpm typecheck:d
-pnpm test:d
+pnpm typecheck:fetch
+pnpm test:fetch
+pnpm typecheck:codegen
+pnpm test:codegen
 ```
 
-테스트는 가짜 `requestHandler`(D는 가짜 `fetch`)만 쓰고 네트워크를 타지 않는다. `pnpm smoke`는 빌드 산출물을 서브패스로 불러와 클라이언트를 만들어 본다. 자동 수정형 lint 스크립트는 없다.
+생성기로 클라이언트를 다시 만들려면 JDK 21과 Smithy CLI가 필요하다. CLI는 `.tools/smithy-cli/`에 풀어 두고(저장소에는 넣지 않는다) 아래 명령을 돌린다. 생성 결과는 `src-codegen/generated/`에 복사된다.
+
+```bash
+pnpm gen:codegen
+```
+
+테스트는 가짜 `requestHandler`(fetch는 가짜 `fetch`)만 쓰고 네트워크를 타지 않는다. `pnpm smoke`는 빌드 산출물을 서브패스로 불러와 클라이언트를 만들어 본다. 자동 수정형 lint 스크립트는 없다.

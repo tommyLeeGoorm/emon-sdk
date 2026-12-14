@@ -2,3 +2,5 @@ node_modules
 dist-es
 dist-types
 .DS_Store
+.tools/
+smithy/build/

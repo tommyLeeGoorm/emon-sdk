@@ -2,9 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { describe, expect, it } from "vitest";
 
-import { EmonHistClient, type EmonMiddleware, type EmonTraceEvent, withTraceEvents } from "../src-d/hist/index.js";
-import { EmonOtpClient } from "../src-d/otp/index.js";
-import { EmonSubstituteAuthClient } from "../src-d/substitute-auth/index.js";
+import { EmonHistClient, type EmonMiddleware, type EmonTraceEvent, withTraceEvents } from "../src-fetch/hist/index.js";
+import { EmonOtpClient } from "../src-fetch/otp/index.js";
+import { EmonSubstituteAuthClient } from "../src-fetch/substitute-auth/index.js";
 import { createFakeFetch, type FakeReply } from "./fakeFetch.js";
 
 const credentials = { apiKey: "test-key", creditUser: "test-user" };

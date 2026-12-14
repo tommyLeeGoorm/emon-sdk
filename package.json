@@ -29,9 +29,12 @@
     "build:types": "rm -rf dist-types && tsc -p tsconfig.types.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "typecheck:d": "tsc -p tsconfig.d.json",
-    "test:d": "vitest run --config vitest.d.config.ts",
-    "smoke": "node scripts/smoke-exports.mjs"
+    "typecheck:fetch": "tsc -p tsconfig.fetch.json",
+    "test:fetch": "vitest run --config vitest.fetch.config.ts",
+    "smoke": "node scripts/smoke-exports.mjs",
+    "gen:codegen": "cd smithy && SMITHY_MAVEN_CACHE=\"$PWD/../.tools/m2\" ../.tools/smithy-cli/smithy-cli-darwin-aarch64/bin/smithy build && rm -rf ../src-codegen/generated && cp -r build/source/typescript-codegen/src ../src-codegen/generated && rm ../src-codegen/generated/runtimeConfig.browser.ts ../src-codegen/generated/runtimeConfig.native.ts",
+    "typecheck:codegen": "tsc -p tsconfig.codegen.json",
+    "test:codegen": "vitest run --config vitest.codegen.config.ts"
   },
   "dependencies": {
     "@smithy/core": "3.42.1",

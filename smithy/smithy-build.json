@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "outputDirectory": "build",
+  "sources": ["model"],
+  "maven": {
+    "dependencies": ["software.amazon.smithy.typescript:smithy-typescript-codegen:0.56.0"]
+  },
+  "plugins": {
+    "typescript-codegen": {
+      "service": "kr.or.hrdkorea.emon.hist#EmonHist",
+      "package": "emon-hist-client",
+      "packageVersion": "0.0.0"
+    }
+  }
+}

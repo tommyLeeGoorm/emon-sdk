@@ -1,4 +1,4 @@
-import type { EmonFetch } from "../src-d/shared/types.js";
+import type { EmonFetch } from "../src-fetch/shared/types.js";
 
 export interface FakeReply {
   statusCode: number;

@@ -4,7 +4,7 @@ import {
   EmonSubstituteAuthClient,
   EmonSubstituteAuthServiceException,
   SubstituteAuthRejectedException,
-} from "../src-d/substitute-auth/index.js";
+} from "../src-fetch/substitute-auth/index.js";
 import { createFakeFetch, type FakeReply } from "./fakeFetch.js";
 
 const endpoint = "https://emon-sub.example.test/EAIServer/SOURCE/ExConn/LMS";
