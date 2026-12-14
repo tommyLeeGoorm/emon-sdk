@@ -1,0 +1,148 @@
+{
+  "type": "graph",
+  "direction": "DOWN",
+  "groups": [
+    {
+      "id": "ops",
+      "label": "운영 서버"
+    },
+    {
+      "id": "data",
+      "label": "데이터 처리 서버"
+    },
+    {
+      "id": "emon",
+      "label": "emon"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "user",
+      "label": "수강생",
+      "kind": "user",
+      "caption": "MOTP, PASS 인증"
+    },
+    {
+      "id": "ops_otp",
+      "label": "EmonOtpClient",
+      "group": "ops",
+      "caption": "VerifyOtpCommand, 재시도 없음",
+      "highlight": true
+    },
+    {
+      "id": "ops_sub",
+      "label": "EmonSubstituteAuthClient",
+      "group": "ops",
+      "caption": "기록 저장 후 바로 전송, 1회"
+    },
+    {
+      "id": "ops_logic",
+      "label": "운영 API",
+      "group": "ops",
+      "caption": "기수, 성적 변경을 저장"
+    },
+    {
+      "id": "db",
+      "label": "DB",
+      "kind": "database",
+      "caption": "인증 기록, 전송 대기 기록",
+      "highlight": true
+    },
+    {
+      "id": "data_sub",
+      "label": "EmonSubstituteAuthClient",
+      "group": "data",
+      "caption": "pending 기록을 폴링해 재전송"
+    },
+    {
+      "id": "data_kdc",
+      "label": "EmonHist",
+      "group": "data",
+      "caption": "KDC 인증 정보로 배치 전송"
+    },
+    {
+      "id": "emon_otp",
+      "label": "emonotp",
+      "kind": "external",
+      "group": "emon",
+      "caption": "otp_accredit"
+    },
+    {
+      "id": "emon_eai",
+      "label": "EAIServer",
+      "kind": "external",
+      "group": "emon",
+      "caption": "pSubOtpLog.jsp"
+    },
+    {
+      "id": "emon_hist",
+      "label": "emonapi-server",
+      "kind": "external",
+      "group": "emon",
+      "caption": "score_hist, user_hist"
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "ops_otp",
+      "label": "OTP 입력"
+    },
+    {
+      "from": "user",
+      "to": "ops_sub",
+      "label": "PASS 인증"
+    },
+    {
+      "from": "user",
+      "to": "ops_logic",
+      "label": "학습, 시험"
+    },
+    {
+      "from": "ops_otp",
+      "to": "emon_otp",
+      "highlight": true
+    },
+    {
+      "from": "ops_otp",
+      "to": "db",
+      "label": "시도 기록 저장"
+    },
+    {
+      "from": "ops_sub",
+      "to": "db",
+      "label": "인증 기록 저장"
+    },
+    {
+      "from": "ops_sub",
+      "to": "emon_eai"
+    },
+    {
+      "from": "ops_logic",
+      "to": "db",
+      "label": "저장"
+    },
+    {
+      "from": "db",
+      "to": "data_sub",
+      "label": "주기적으로 읽기",
+      "style": "dashed"
+    },
+    {
+      "from": "db",
+      "to": "data_kdc",
+      "label": "주기적으로 읽기",
+      "style": "dashed"
+    },
+    {
+      "from": "data_sub",
+      "to": "emon_eai",
+      "label": "재전송"
+    },
+    {
+      "from": "data_kdc",
+      "to": "emon_hist",
+      "label": "배치 전송"
+    }
+  ]
+}

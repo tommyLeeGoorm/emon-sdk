@@ -1,0 +1,295 @@
+# emon-sdk-poc
+
+> 최종 수정일: 2026-12-14
+
+emon SDK를 aws-sdk-js-v3의 최신 클라이언트 구조 그대로 손으로 쓰고, 런타임은 `@smithy/core`에 맡길 수 있는지 확인하는 PoC다. 확인이 끝나면 버린다. 운영 코드에 쓰지 않는다.
+
+## 클라이언트
+
+emon은 서비스마다 호스트와 프로토콜이 다르다. AWS도 서비스 하나에 클라이언트 하나를 두므로 서브패스를 셋으로 나눴다.
+
+| 서브패스 | 클라이언트 | 요청과 응답 | 오퍼레이션 | 재시도 |
+|---|---|---|---|---|
+| `@goorm-dev/emon-sdk-poc/hist` | `EmonHistClient`, `EmonHist` | JSON 요청, JSON 응답 | `score_hist`, `user_hist` 전송 | 기본 3회 |
+| `@goorm-dev/emon-sdk-poc/otp` | `EmonOtpClient`, `EmonOtp` | form 요청, JSON 응답 | mOTP 인증 | 1회 고정. 다른 값을 넣으면 생성할 때 에러가 난다 |
+| `@goorm-dev/emon-sdk-poc/substitute-auth` | `EmonSubstituteAuthClient`, `EmonSubstituteAuth` | form 요청, XML 응답 | 대체인증 결과 전송(`pSubOtpLog.jsp`) | 기본 1회. 설정으로 올릴 수 있다 |
+
+OTP는 재시도하면 안 된다. 요청이 멱등하지 않고, emon이 실패 횟수를 세서 5회가 되면 잠근다(`AP009`).\
+대체인증 결과 전송은 데이터 처리 서버가 DB를 폴링해 다시 보낸다. SDK까지 재시도하면 시도 횟수가 곱으로 늘어나서 기본값을 1로 뒀다.
+
+## 설정
+
+기본 URL은 emon이 정한 값이라 SDK가 갖는다(`src/shared/endpoint.ts`). 호출하는 쪽은 호스트를 몰라도 된다.
+
+| 설정 | 필수 여부 | 설명 |
+|---|---|---|
+| `environment` | 필수, 기본값 없음 | `production` 또는 `test`. 운영 emon을 실수로 호출하지 않게 막는 장치다 |
+| `endpoint` | 선택 | 목 서버를 가리킬 때만 덮어쓴다 |
+| `credentials` | hist만 필수 | `apiKey`, `creditUser`. 호출하는 쪽이 읽어서 넘긴다. SDK는 환경변수를 읽지 않는다 |
+
+`environment`가 `test`일 때 동작은 클라이언트마다 다르다.
+
+1. hist는 `_test` 경로로 보낸다. `_test` 경로가 없는 `user_hist`는 요청 전에 막는다.
+2. otp와 substitute-auth는 테스트 경로가 없다. 가짜 `requestHandler`나 `endpoint` 덮어쓰기가 없으면 생성자에서 에러가 난다. 기본 URL이 운영이라서, 그대로 두면 개발 서버가 운영 emon을 호출하기 때문이다.
+
+## 서버별 사용
+
+운영 서버는 사용자가 기다리는 요청만 emon에 직접 보낸다. 기다릴 필요가 없는 전송과 재시도는 데이터 처리 서버가 맡는다. 두 서버가 같은 SDK를 쓰고, 어느 서버가 무엇을 호출하는지만 다르다.\
+두 서버 사이에는 큐가 없다. 운영 서버가 DB에 남긴 전송 대기 기록을 데이터 처리 서버가 주기적으로 읽는다.
+
+![서버별 emon SDK 사용](diagrams/emon-sdk-usage.svg)
+
+### 운영 서버
+
+MOTP 인증과 PASS 결과 전송을 맡는다. 둘 다 사용자가 응답을 기다린다.
+
+```ts
+import {
+  EmonOtpClient,
+  VerifyOtpCommand,
+  OtpAttemptLimitExceededException,
+  InvalidOtpException,
+} from "@goorm-dev/emon-sdk-poc/otp";
+import {
+  EmonSubstituteAuthClient,
+  PostSubstituteAuthCommand,
+  SubstituteAuthRejectedException,
+} from "@goorm-dev/emon-sdk-poc/substitute-auth";
+
+const otp = new EmonOtpClient({ environment });
+const substituteAuth = new EmonSubstituteAuthClient({ environment });
+
+// MOTP 인증: 재시도하지 않는다. 예외 종류로 사용자 응답을 정한다
+async function verifyOtp(input: VerifyOtpInput) {
+  try {
+    return await otp.send(new VerifyOtpCommand(input));
+  } catch (e) {
+    if (e instanceof OtpAttemptLimitExceededException) {
+      // AP009: 5회 실패로 잠겼다. 잠금 해제를 안내한다
+    } else if (e instanceof InvalidOtpException) {
+      // IE001, CE001~CE003. 아래 미결 사항 참고
+    }
+    throw e;
+  }
+}
+
+// PASS 결과 전송: 인증 기록을 pending으로 먼저 저장하고 한 번 보낸다
+async function recordPass(input: PassInput) {
+  const record = await passRecords.savePending(input);
+  try {
+    await substituteAuth.send(new PostSubstituteAuthCommand(record.payload));
+    await passRecords.markSent(record.id);
+  } catch (e) {
+    if (e instanceof SubstituteAuthRejectedException) {
+      // RetVal 102: emon이 거절했다. 다시 보내도 같으니 rejected로 닫고 알린다
+      await passRecords.markRejected(record.id);
+      await alertRejected(record, e);
+      return;
+    }
+    // 연결 실패, 5xx: pending으로 둔다. 데이터 처리 서버가 폴링해 다시 보낸다
+  }
+  // 전송 결과와 관계없이 수강생에게는 인증 완료로 응답한다
+}
+```
+
+인증 자체(PASS 업체)가 실패하면 증거가 없으므로 기록을 만들지 않는다. 재전송 대상은 인증에 성공한 뒤 emon 신고만 실패한 기록이다. payload의 `m_trnDT`에는 원래 인증 시각이 들어가서, 늦게 보내도 emon에는 실제 인증 시각이 남는다.
+
+거절(102)과 연결 실패를 다르게 처리할 수 있는 건 SDK가 예외를 종류별로 나눠 주기 때문이다. 실패를 문자열 하나로만 돌려주면 둘을 구분할 수 없어서, 다시 보내도 결과가 같은 거절까지 재시도하게 된다.
+
+### 데이터 처리 서버
+
+hist 배치 전송과 PASS 결과 재전송을 맡는다. 지금은 hist를 KDC 인증 정보로만 보낸다.\
+KDT도 연동할 수 있게 열어 둔다. SDK는 사업 구분을 모르고 인증 정보만 받으므로, KDT 인증 정보로 `EmonHist` 인스턴스를 하나 더 만들면 된다.
+
+```ts
+import { EmonHist } from "@goorm-dev/emon-sdk-poc/hist";
+import {
+  EmonSubstituteAuthClient,
+  PostSubstituteAuthCommand,
+  SubstituteAuthRejectedException,
+} from "@goorm-dev/emon-sdk-poc/substitute-auth";
+
+const kdcHist = new EmonHist({ environment, credentials: kdcCredentials });
+const substituteAuth = new EmonSubstituteAuthClient({ environment });
+
+// hist 배치: 운영 서버가 저장한 전송 대기 기록을 주기적으로 읽어 보낸다
+async function sendScoreHist() {
+  await kdcHist.postScoreHist({ dataList: await scoreHist.findPending("kdc") });
+}
+
+// PASS 결과 재전송: 주기적으로 실행한다. SDK는 1번만 보내고, 횟수와 간격은 이 함수가 정한다
+async function resendPendingPass(now = new Date()) {
+  let record;
+  while ((record = await passRecords.claimNext(now, LEASE_MS))) {
+    try {
+      await substituteAuth.send(new PostSubstituteAuthCommand(record.payload));
+      await passRecords.markSent(record.id);
+    } catch (e) {
+      if (e instanceof SubstituteAuthRejectedException) {
+        await passRecords.markRejected(record.id);
+        await alertRejected(record, e);
+      } else if (record.attemptCount + 1 >= MAX_ATTEMPTS) {
+        await passRecords.markGaveUp(record.id);
+        await alertGaveUp(record, e);
+      } else {
+        await passRecords.scheduleRetry(record.id, nextAttemptAt(record.attemptCount, now));
+      }
+    }
+  }
+}
+```
+
+`credentials`는 각 서버가 자기 설정에서 읽어 넘긴다. SDK는 환경변수를 읽지 않는다.
+
+### 전송 대기 기록
+
+큐가 하던 일(재시도 횟수, 간격, 중복 처리 방지)을 기록의 필드로 옮긴다. 이 테이블이 outbox 역할을 한다.
+
+```ts
+interface PassTransmission {
+  status: "pending" | "sent" | "rejected" | "gave_up";
+  payload: PostSubstituteAuthRequest; // 인증 증거. 다시 보낼 때 그대로 쓴다
+  attemptCount: number;
+  nextAttemptAt: Date;                // 실패할 때마다 뒤로 민다(백오프)
+  leaseUntil?: Date;                  // 처리 중 표시. 지나면 다른 인스턴스가 집어 간다
+}
+// 인덱스: { status: 1, nextAttemptAt: 1 }
+```
+
+`claimNext`는 아래 조건을 만족하는 기록 하나를 `findOneAndUpdate` 한 번으로 집고, `leaseUntil`을 지금부터 `LEASE_MS` 뒤로 정한다. 인스턴스가 여러 개여도 한 기록은 한 곳만 처리한다.
+
+1. `status`가 `pending`이다.
+2. `nextAttemptAt`이 지금보다 이르다.
+3. `leaseUntil`이 없거나 이미 지났다.
+
+큐 대신 폴링을 고른 이유는 다음과 같다.
+
+1. 인증 증거는 보내기 전에 어차피 DB에 저장해야 한다. 큐는 같은 정보를 한 번 더 들고 있는 사본이다.
+2. DB 저장과 큐 등록은 한 번에 성공하거나 실패할 수 없다. 큐 등록만 실패하면 DB에는 기록이 남지만 그 기록을 다시 집어 가는 곳이 없다. 폴링은 DB에 기록이 있는 한 언젠가 집어 간다.
+3. 재전송은 급하지 않다. emon 일일 점검 전에만 도착하면 된다.
+4. hist 배치도 DB를 폴링한다. 같은 방식으로 맞추면 운영할 장치가 하나 줄고 Redis 의존이 빠진다.
+
+처리 중 표시에 만료 시간이 없으면, 재전송 도중 프로세스가 죽었을 때 그 기록은 다시 집히지 않는다. `leaseUntil`은 만료 시간을 둬서 폴러가 알아서 다시 집어 가게 한다.
+
+### 테스트
+
+테스트 경로가 없는 otp와 substitute-auth는 가짜 핸들러나 목 서버 주소를 줘야 생성된다.
+
+```ts
+const otp = new EmonOtpClient({ environment: "test", requestHandler: fakeHandler });
+const hist = new EmonHist({ environment: "test", credentials, endpoint: "http://localhost:4010" });
+```
+
+그림 원본은 `diagrams/emon-sdk-usage.json`이다. 고치면 draftr로 다시 그린다.
+
+## 구조
+
+client-sso와 같은 자리에 같은 역할의 파일을 뒀다. `<svc>`는 `hist`, `otp`, `substitute-auth` 중 하나다.
+
+| 이 PoC | client-sso | 역할 |
+|---|---|---|
+| `src/<svc>/Emon*Client.ts` | `SSOClient.ts` | config 타입, `resolveXConfig` 체인, `middlewareStack.use(...)` |
+| `src/hist/EmonHist.ts`<br>`src/otp/EmonOtp.ts`<br>`src/substitute-auth/EmonSubstituteAuth.ts` | `SSO.ts` | `createAggregatedClient`로 `postScoreHist()` 같은 메서드를 붙인다 |
+| `src/<svc>/commandBuilder.ts` | `commandBuilder.ts` | `makeBuilder`로 Command 팩토리를 만든다 |
+| `src/<svc>/commands/*.ts` | `commands/*.ts` | 오퍼레이션별 Command 클래스 |
+| `src/<svc>/schemas/schemas_0.ts` | `schemas/schemas_0.ts` | static schema 배열과 `TypeRegistry.registerError` |
+| `src/<svc>/models/errors.ts`<br>`src/<svc>/models/*ServiceException.ts` | `models/errors.ts`<br>`models/SSOServiceException.ts` | 모델링된 에러와 부모 예외 |
+| `src/<svc>/models/models_0.ts` | `models/models_0.ts` | 입출력 인터페이스 |
+| `src/<svc>/runtimeConfig.shared.ts` | `runtimeConfig.shared.ts` | `protocol`, `protocolSettings` 기본값 |
+| `src/<svc>/runtimeConfig.ts`<br>`src/shared/runtimeConfig.node.ts` | `runtimeConfig.ts` | Node 런타임 값. 환경변수 로딩은 뺐다 |
+| `src/<svc>/endpoint/*`<br>`src/shared/endpoint.ts` | `endpoint/*` | 서비스별 기본 URL 표와 resolver. 규칙 세트 대신 URL을 그대로 쓴다 |
+| `src/hist/protocols/EmonJsonProtocol.ts` | `@aws-sdk/core`의 `AwsRestJsonProtocol` | JSON 요청과 응답. 에러는 HTTP 상태 코드로 구분한다 |
+| `src/otp/protocols/EmonFormJsonProtocol.ts` | 없음 | form 요청, JSON 응답. HTTP 200 안의 `FAIL`을 에러로 바꾼다 |
+| `src/substitute-auth/protocols/EmonFormXmlProtocol.ts`<br>`src/substitute-auth/protocols/XmlShapeDeserializer.ts` | `@aws-sdk/core`의 XML 프로토콜 | form 요청, XML 응답. RetVal 101과 102를 판정한다 |
+| `src/shared/FormShapeSerializer.ts` | 없음 | form 직렬화기. otp와 substitute-auth가 같이 쓴다 |
+| `src/hist/auth/emonCredentials.ts` | `auth/*` | 인증 헤더를 붙이는 미들웨어. sigv4 자리에 들어간다 |
+| `src/hist/environment/emonEnvironment.ts` | 없음 | test 환경에서 `_test` 경로로 바꾸거나 막는 미들웨어 |
+| `src/shared/environment.ts` | 없음 | `environment` 검사, test 환경 격리 검사 |
+| `src/otp/retry/resolveEmonOtpRetryConfig.ts` | 없음 | 재시도 1회 고정 |
+| `src/shared/omitSdkHeaders.ts` | 없음 | 재시도 미들웨어가 붙이는 `amz-sdk-*` 헤더를 지운다 |
+| `src/shared/loggerPlugin.ts` | `@aws-sdk/core`의 `getLoggerPlugin` | 입출력 로깅. sensitive 필드를 가린다 |
+| `src/shared/secret.ts` | 없음 | `apiKey`가 `JSON.stringify`나 `inspect`에 찍히지 않게 감싼다 |
+
+client-sso에 있지만 뺀 것은 다음과 같다. emon에는 의미가 없거나 쓰는 곳이 없다.
+
+1. sigv4와 httpAuthScheme
+2. region, user-agent, host-header, recursion-detection
+3. pagination, runtimeExtensions
+4. 브라우저와 React Native용 runtimeConfig
+5. CJS 빌드, TS 3.4용 타입
+
+## 결과
+
+동작은 한다. 오퍼레이션 4개를 AWS 최신 구조로 만들었고 테스트 40개가 통과한다. 그런데 손으로 쓰고 유지하기에는 비용이 크다. `src`가 약 2,400줄이다. 같은 일을 하는 기존 연동 코드는 100줄 남짓이다.
+
+### 내부 API 의존
+
+뼈대가 되는 함수 넷이 모두 `@internal`이다. 이 넷을 빼면 구조가 성립하지 않는다.
+
+1. `makeBuilder`: Command 팩토리
+2. `getSchemaSerdePlugin`: 스키마 기반 직렬화 미들웨어
+3. `createAggregatedClient`: 메서드형 클라이언트
+4. `resolveRetryConfig`: 재시도 설정
+
+이 밖에 `collectBody`, `extendedEncodeURIComponent`, `getSmithyContext`, `normalizeProvider`, `NoOpLogger`, `parseUrl`, `HttpRequest`도 `@internal`이다. 패치 버전에서도 깨질 수 있어서 `@smithy/core`를 정확한 버전(3.42.1)으로 고정했다.
+
+문서에 없는 계약에도 기댄다.
+
+1. 부모 예외는 이름 규칙으로 찾는다. 네임스페이스가 `smithy.ts.sdk.synthetic.`로 시작하고 이름이 `ServiceException`으로 끝나야 한다. 어기면 에러 없이 plain `Error`가 나온다.
+2. 로그 마스킹은 핸들러 컨텍스트의 `inputFilterSensitiveLog` 필드에 기댄다.
+3. 예외에 `$retryable`이 있으면 재시도 대상이 된다. 그래서 OTP 예외에는 이 값을 두면 안 된다.
+
+### AWS 전제를 걷어낸 곳
+
+`@smithy/core`는 범용 Smithy 런타임이지만 AWS 전제가 남아 있다. 하나씩 막는 코드를 따로 써야 했다.
+
+1. 재시도 미들웨어가 모든 요청에 `amz-sdk-invocation-id`, `amz-sdk-request` 헤더를 붙인다. 이걸 빼는 공식 플러그인은 AWS 인증 미들웨어 앞에 끼우게 돼 있어서 쓸 수 없었다. `omitSdkHeaders.ts`를 직접 만들었다.
+2. `endpoint`를 덮어쓰지 않으면 `AWS_ENDPOINT_URL*` 환경변수와 `~/.aws` 설정 파일을 읽어 endpoint를 바꿀 수 있다. 같은 파드에서 AWS SDK를 같이 쓰면 emon 요청이 다른 곳으로 나갈 수 있다. `ignoreConfiguredEndpointUrls: true`로 막았다.
+3. `HttpProtocol`의 응답 메타데이터 처리가 `x-amzn-*` 헤더를 읽는다.
+4. XML 코덱과 logger 미들웨어는 `@smithy/core`가 아니라 `@aws-sdk/core`에 있다. 둘 다 직접 만들었다. XML에는 쓸 코덱이 없지만, 기본 클래스가 코덱의 `setSerdeContext`를 꼭 부르기 때문에 빈 코덱을 하나 둬야 했다.
+
+### 손으로 쓴 스키마
+
+static schema는 코드 생성기가 쓰는 형식이다. 사람이 쓰면 실수를 막아 줄 장치가 거의 없다.
+
+1. 멤버 이름 배열과 타입 배열을 위치로 맞춘다.
+2. 숫자 값을 외워야 한다. 0은 string, 1은 숫자, 8은 sensitive다. 배열 마지막 숫자는 앞에서 몇 개가 필수인지를 뜻한다.
+3. 트레이트 객체에 아무 키나 들어가서 오타를 컴파일러가 잡지 못한다. 직접 만든 트레이트(`emonTestPath`, `formName`, `otpCodes`)도 마찬가지다.
+
+AWS가 Command마다 직렬화 함수를 두던 구조에서 스키마 기반으로 옮긴 건 오퍼레이션이 수천 개이고 코드를 생성하기 때문이다. 오퍼레이션이 10여 개이고 손으로 쓰는 emon에서는 그 이점이 생기지 않고 비용만 남는다.
+
+### 다음 방향
+
+1. 지금 구조를 유지한다. 버전을 고정하고, 내부 API가 바뀌면 바로 깨지는 테스트를 둔다.
+2. 구조만 가져온다. Client, Command, `ServiceException`(`$fault`, `$metadata`), 미들웨어 스택, config resolver 체인은 그대로 쓰고, 런타임은 작게 직접 쓴다. 직렬화는 Command마다 함수를 둔다. 위에서 AWS 전제를 걷어내려고 쓴 코드가 전부 필요 없어진다.
+3. Smithy 모델로 emon API를 정의하고 코드를 생성한다. 오퍼레이션이 많이 늘어날 때 맞는 방법이다.
+
+## 미결 사항
+
+실제 SDK로 옮기기 전에 확인해야 한다.
+
+1. IE001, CE001~CE003은 지금 `InvalidOtpException`(`$fault: client`)으로 만들었다. 그런데 기존 연동 코드는 이 코드를 OTP 입력 오류가 아니라 emon 쪽 서버 오류로 다룬다. 서버 오류로 다시 모델링하고 이름도 바꿔야 한다.
+2. 기존 연동 코드는 AP009가 아닌 OTP `FAIL` 응답을 예외가 아니라 데이터로 돌려준다. SDK는 모든 `FAIL`을 예외로 던지므로, 옮길 때 호출하는 쪽의 분기를 고쳐야 한다.
+3. hist도 HTTP 200 안에 `status: FAIL`이 올 수 있다. 아직 모델링하지 않았다.
+4. hist의 401 응답(`EmonHistUnauthorizedException`)은 emon이 실제로 401을 주는지 확인하지 않고 넣었다.
+5. `m_retCD`에 들어가는 값이 기존 연동 코드의 호출하는 곳마다 다르다(숫자, 문자열). emon 스펙에서 이 필드의 뜻을 확인해야 한다.
+6. 대체인증 결과 전송이 멱등한지 모른다. emon이 `m_trnID`로 중복을 걸러 주지 않으면, 타임아웃 뒤 재시도할 때 기록이 두 번 남을 수 있다.
+7. RetVal 102의 `$fault`를 client로 두었지만 근거는 없다. 4xx 응답을 client 예외로 처리한 것도 PoC에서 정한 것이다.
+8. 실제 소켓을 타는 `NodeHttpHandler` 경로와 실제 emon 응답은 검증하지 않았다. 테스트는 가짜 핸들러만 쓴다.
+9. 스키마와 에러 등록이 모듈을 불러올 때 실행된다. `sideEffects: false`와 번들러의 트리 셰이킹이 부딪칠 수 있는데 확인하지 않았다.
+10. 서버별 사용의 그림은 운영 서버가 emon을 직접 호출해도 된다는 전제로 그렸다. emon에 IP 화이트리스트나 호출 쿼터가 있으면 호출을 데이터 처리 서버 한 곳으로 모아야 한다.
+11. 전송 대기 기록 테이블을 운영 서버가 쓰고 데이터 처리 서버가 읽는다. 두 서버가 DB로 묶이므로 테이블 소유자를 정해야 한다.
+12. `LEASE_MS`는 SDK 요청 타임아웃보다 길어야 한다. 짧으면 응답을 기다리는 사이 다른 인스턴스가 같은 기록을 또 보낸다. 6번의 멱등성이 확인되지 않으면 이 경우 emon에 기록이 두 번 남을 수 있다.
+13. emon이 늦게 온 대체인증 기록을 언제까지 받아 주는지 모른다. `MAX_ATTEMPTS`, 백오프 간격, 포기 알림 시점은 이 마감과 emon 일일 점검 시각에 맞춰 정해야 한다.
+
+## 실행
+
+```bash
+pnpm install
+pnpm exec vitest run
+pnpm exec tsc -p tsconfig.types.json
+pnpm exec tsc -p tsconfig.es.json
+pnpm smoke
+```
+
+테스트는 가짜 `requestHandler`만 쓰고 네트워크를 타지 않는다. `pnpm smoke`는 빌드 산출물을 서브패스로 불러와 클라이언트를 만들어 본다. 자동 수정형 lint 스크립트는 없다.
