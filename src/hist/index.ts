@@ -15,3 +15,4 @@ export * from "./models/models_0.js";
 export { EmonHistServiceException } from "./models/EmonHistServiceException.js";
 export type { EmonCredentials, EmonCredentialsInputConfig } from "./auth/emonCredentials.js";
 export type { EmonEnvironment, EmonEnvironmentInputConfig } from "./environment/emonEnvironment.js";
+export { getTraceEventsPlugin, type EmonTraceEvent, type TraceEventsOptions } from "../shared/traceEvents.js";

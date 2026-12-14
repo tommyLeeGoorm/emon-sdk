@@ -13,3 +13,4 @@ export * from "./models/errors.js";
 export * from "./models/models_0.js";
 
 export { EmonOtpServiceException } from "./models/EmonOtpServiceException.js";
+export { getTraceEventsPlugin, type EmonTraceEvent, type TraceEventsOptions } from "../shared/traceEvents.js";

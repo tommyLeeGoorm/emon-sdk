@@ -1,4 +1,5 @@
 import { EMON_DEFAULT_ENDPOINTS, type EmonService, normalizeEndpoint } from "./endpoint.js";
+import type { EmonMiddleware } from "./middleware.js";
 import type { EmonFetch, EmonLogger } from "./types.js";
 
 export type EmonEnvironment = "production" | "test";
@@ -17,6 +18,8 @@ export interface EmonClientConfig {
   maxAttempts?: number;
   /** 재시도 전 대기 시간(ms). 인자는 지금까지 재시도한 횟수(첫 재시도는 0). 기본은 지수 백오프에 지터를 더한 값이다. */
   retryBackoff?: (retryCount: number) => number;
+  /** 호출을 지켜보는 미들웨어. 배열 앞이 바깥쪽이다. 요청과 응답은 볼 수 없다(shared/middleware.ts). */
+  middleware?: readonly EmonMiddleware[];
 }
 
 export interface EmonResolvedConfig {
@@ -27,6 +30,7 @@ export interface EmonResolvedConfig {
   requestTimeout: number;
   maxAttempts: number;
   retryBackoff: (retryCount: number) => number;
+  middleware: readonly EmonMiddleware[];
 }
 
 const BASE_DELAY_MS = 100;
@@ -67,5 +71,6 @@ export const resolveEmonConfig = (config: EmonClientConfig | undefined, o: Resol
     requestTimeout: config?.requestTimeout ?? o.defaultRequestTimeout,
     maxAttempts,
     retryBackoff: config?.retryBackoff ?? defaultRetryBackoff,
+    middleware: config?.middleware ?? [],
   };
 };

@@ -98,7 +98,7 @@ async function recordPass(input: PassInput) {
 
 ### 데이터 처리 서버
 
-hist 배치 전송과 PASS 결과 재전송을 맡는다. 지금은 hist를 KDC 인증 정보로만 보낸다.\
+hist 배치 전송과 PASS 결과 재전송을 맡는다. 성적, 출석 배치와 hist 폴러가 어디서 데이터를 읽어 emon으로 보내는지는 [데이터 처리 서버 흐름](diagrams/pipeline-batch.svg)에 그렸다. 지금은 hist를 KDC 인증 정보로만 보낸다.\
 KDT도 연동할 수 있게 열어 둔다. SDK는 사업 구분을 모르고 인증 정보만 받으므로, KDT 인증 정보로 `EmonHistClient` 인스턴스를 하나 더 만들면 된다.
 
 ```ts
@@ -280,7 +280,7 @@ client-sso에 있지만 뺀 것은 다음과 같다. emon에는 의미가 없거
 
 ## 결과
 
-동작은 한다. 오퍼레이션 4개를 AWS 최신 구조로 만들었고 테스트 37개가 통과한다. 그런데 손으로 쓰고 유지하기에는 비용이 크다. `src`가 약 2,300줄이다. 같은 일을 하는 기존 연동 코드는 100줄 남짓이다.
+동작은 한다. 오퍼레이션 4개를 AWS 최신 구조로 만들었고 테스트 41개가 통과한다. 그런데 손으로 쓰고 유지하기에는 비용이 크다. `src`가 약 2,500줄이다. 같은 일을 하는 기존 연동 코드는 100줄 남짓이다.
 
 ### 내부 API 의존
 
@@ -337,7 +337,7 @@ AWS가 Command마다 직렬화 함수를 두던 구조에서 스키마 기반으
 | `@internal` API 의존 | 3개 | 없음 |
 | 호출 방식 | `client.send(new PostScoreHistCommand(input))` | `client.postScoreHist(input)` |
 
-코드 줄은 빈 줄과 주석을 뺀 줄이다. D의 줄 수에는 재시도, 백오프, 타임아웃, 취소를 직접 쓴 코드(`src-d/shared/`)가 들어 있다. B는 같은 일을 `@smithy/core`에 맡긴다.
+표는 미들웨어를 넣기 전 기준이다. 코드 줄은 빈 줄과 주석을 뺀 줄이다. D의 줄 수에는 재시도, 백오프, 타임아웃, 취소를 직접 쓴 코드(`src-d/shared/`)가 들어 있다. B는 같은 일을 `@smithy/core`에 맡긴다.
 
 D에서는 B가 AWS 전제를 걷어내려고 쓴 코드가 모두 필요 없다. `omitSdkHeaders`, `ignoreConfiguredEndpointUrls`, 빈 XML 코덱, 부모 예외 이름 규칙이 그렇다. 요청 한 건의 흐름은 `src-d/shared/http.ts` 한 파일에서 위에서 아래로 읽힌다.
 
@@ -350,7 +350,52 @@ D가 B보다 못한 점은 다음과 같다.
 
 B는 스키마에 없는 필드를 직렬화할 때 버린다. D도 같게 만들었다. 호출하는 쪽이 DB 문서를 통째로 넘겨도 `_id`나 다른 개인정보가 emon으로 나가지 않는다. hist는 `itemFields`, otp와 substitute-auth는 form 필드 표에 있는 것만 보낸다.
 
-emon API는 4개이고, Node 서버에서만 쓰고, 재시도 정책은 서비스가 정한다. 이 조건에서는 B의 미들웨어 확장점과 스키마 일관성이 2.5배 코드와 `@internal` 의존을 감수할 만큼 필요하지 않다. 그래서 D를 바탕으로 SDK를 만드는 쪽을 권한다.
+### 미들웨어 비교
+
+trace 서비스가 emon 호출을 이벤트로 받으려면 오퍼레이션 이름, 시도 번호, 예외 종류가 필요하다. 이 셋은 SDK 안에서만 알 수 있다. 같은 이벤트를 내는 `withTraceEvents`를 B와 D에 각각 만들었다. traceId는 앱이 `AsyncLocalStorage`에서 꺼내 넘기고, SDK는 traceId도 trace 서비스도 모른다. traceId는 emon으로 보내지 않는다.
+
+```ts
+// B
+client.middlewareStack.use(getTraceEventsPlugin({ emit, getTraceId }));
+
+// D
+new EmonHistClient({ environment, credentials, middleware: [withTraceEvents({ emit, getTraceId })] });
+```
+
+503 뒤에 200이 오면 시도 이벤트 2개와 호출 이벤트 1개가 나간다. 이벤트에는 입력, 출력, 헤더, apiKey를 싣지 않는다. `emit`이 실패해도 emon 호출 결과는 바뀌지 않는다.
+
+| 항목 | B | D |
+|---|---|---|
+| `withTraceEvents` 코드 | 125줄 | 91줄 |
+| 미들웨어 체인 | `@smithy/core`에 있다 | 새로 51줄, 기존 코드 수정 약 40줄 |
+| 기능 하나를 붙이는 총비용 | 약 128줄 | 약 186줄 |
+| 새 `@internal` 의존 | `getSmithyContext().operationSchema` | 없음 |
+| 미들웨어가 보는 것 | 원본 입력, 요청 헤더(apiKey 포함) | 마스킹한 입력, 결과 요약 |
+| 미들웨어가 던진 예외 | 호출을 실패시킨다 | 삼키고 경고만 남긴다 |
+
+B에서 만들며 걸린 점은 다음과 같다.
+
+1. 컨텍스트의 `commandName`은 클래스 이름(`PostScoreHistCommand`)이다. 오퍼레이션 이름은 `@internal`인 `operationSchema`에서 꺼내야 한다.
+2. smithy는 시도 번호를 `amz-sdk-request` 헤더에 싣는데, `omitSdkHeaders`가 이 헤더를 지운다. 시도 번호를 직접 센다.
+3. 재시도 안쪽에 끼우려면 finalizeRequest 단계에 `priority: "low"`로 넣어야 한다. 해석된 예외를 보려면 deserialize가 더 안쪽이라는 순서를 알아야 한다.
+4. 어떤 미들웨어든 원본 입력과 apiKey 헤더를 볼 수 있고, 예외를 던지면 emon 호출이 실패한다. `withTraceEvents`는 그러지 않게 만들었을 뿐, 구조가 막아 주지는 않는다.
+
+### 선택
+
+B로 간다. D가 코드 40%, 의존성 1개로 가볍다는 걸 측정했지만, 아래 이유로 B를 골랐다.
+
+1. 스키마 하나가 직렬화, 필드 걸러 내기, 로그 마스킹을 모두 정한다. D에서는 hist가 정의되지 않은 필드까지 보내는 문제가 실제로 나왔다.
+2. 미들웨어 스택이 기본으로 있다. trace 서비스 연동이 이미 계획돼 있다.
+3. `NodeHttpHandler`로 연결 풀, 프록시, 타임아웃을 설정할 수 있다.
+4. 재시도 토큰 버킷이 긴 장애에서 재시도가 몰리는 걸 줄인다.
+
+B의 비용은 아래 장치로 막는다.
+
+1. 기대는 `@internal` 동작마다 계약 테스트를 하나씩 둔다. `@smithy/core`를 올리는 PR에서 무엇이 깨졌는지 바로 보인다.
+2. 스키마와 입출력 타입을 대조하는 테스트를 둔다.
+3. 미들웨어는 관측 전용으로 한다. 등록할 때 예외를 삼키는 감싸개를 거치게 해서, 규칙을 사람이 아니라 코드가 지키게 한다.
+4. 팀원 한 명이 "새 emon API 추가하는 법" 문서만 보고 API 하나를 추가해 본다.
+5. smithy를 올릴 때 분기마다 두 번 넘게 깨지거나, 팀원이 반나절 안에 API를 추가하지 못하면 D로 옮긴다.
 
 ## 미결 사항
 

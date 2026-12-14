@@ -1,0 +1,216 @@
+{
+  "type": "graph",
+  "direction": "DOWN",
+  "groups": [
+    {
+      "id": "ops",
+      "label": "운영 서버 (operation)"
+    },
+    {
+      "id": "dw",
+      "label": "DW"
+    },
+    {
+      "id": "pipe",
+      "label": "데이터 처리 서버 (pipeline)"
+    },
+    {
+      "id": "p3",
+      "label": "3. hist 폴러",
+      "parent": "pipe"
+    },
+    {
+      "id": "p4",
+      "label": "4. 성적, 출석 배치",
+      "parent": "pipe"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "user",
+      "label": "유저",
+      "kind": "user",
+      "group": "ops",
+      "caption": "기수, 클래스 등록과 수정"
+    },
+    {
+      "id": "op_server",
+      "label": "운영 서버",
+      "group": "ops",
+      "caption": false
+    },
+    {
+      "id": "op_db",
+      "label": "운영 DB",
+      "kind": "database",
+      "group": "ops",
+      "caption": "user, lecture. updatedAt, createdAt"
+    },
+    {
+      "id": "dw_src",
+      "label": "원천 테이블",
+      "kind": "database",
+      "group": "dw",
+      "caption": "lectures, lessons, user_lessons, user_lesson_logs, kdt_lectures, kdt_users"
+    },
+    {
+      "id": "mart",
+      "label": "mart-kdc-candidate",
+      "group": "dw",
+      "caption": "출석, 성적, 진도 집계"
+    },
+    {
+      "id": "int_score",
+      "label": "int_kdc_score_candidate",
+      "group": "dw",
+      "caption": "1. 시험 점수"
+    },
+    {
+      "id": "int_attend",
+      "label": "int_kdc_attend_candidate",
+      "group": "dw",
+      "caption": "2. 출석"
+    },
+    {
+      "id": "ledger",
+      "label": "hist_score, hist_attend",
+      "kind": "database",
+      "group": "dw",
+      "caption": "원장. 수정하지 않는다",
+      "highlight": true
+    },
+    {
+      "id": "poller",
+      "label": "poller (1분)",
+      "group": "p3",
+      "caption": "updatedAt, createdAt로 바뀐 user, lecture를 찾는다"
+    },
+    {
+      "id": "hist_ucc",
+      "label": "hist_user, hist_class, hist_course",
+      "kind": "database",
+      "group": "p3",
+      "caption": "전송 대상"
+    },
+    {
+      "id": "batch",
+      "label": "batch",
+      "group": "p4",
+      "caption": "출석은 totalScore, empInsFlag. 차시는 점수에서",
+      "highlight": true
+    },
+    {
+      "id": "batch_db",
+      "label": "전송 대상",
+      "kind": "database",
+      "group": "p4",
+      "caption": "seq, chasi, isTransmitted, isSent, changeState 추가"
+    },
+    {
+      "id": "queue",
+      "label": "전송 큐",
+      "kind": "queue",
+      "group": "p4",
+      "caption": false
+    },
+    {
+      "id": "sender",
+      "label": "emonSender",
+      "group": "pipe",
+      "caption": "rate limiter, 서킷브레이커 없음",
+      "highlight": true
+    },
+    {
+      "id": "verifier",
+      "label": "5. check-verifier",
+      "group": "pipe",
+      "caption": "emon을 긁어 우리 기록과 1:1 비교, 리포트"
+    },
+    {
+      "id": "emon",
+      "label": "emon",
+      "kind": "external",
+      "caption": "한국산업인력공단"
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "op_server"
+    },
+    {
+      "from": "op_server",
+      "to": "op_db"
+    },
+    {
+      "from": "op_db",
+      "to": "poller",
+      "style": "dashed",
+      "label": "주기적으로 읽기"
+    },
+    {
+      "from": "poller",
+      "to": "hist_ucc"
+    },
+    {
+      "from": "hist_ucc",
+      "to": "sender"
+    },
+    {
+      "from": "dw_src",
+      "to": "mart"
+    },
+    {
+      "from": "mart",
+      "to": "int_score"
+    },
+    {
+      "from": "mart",
+      "to": "int_attend"
+    },
+    {
+      "from": "int_score",
+      "to": "ledger"
+    },
+    {
+      "from": "int_attend",
+      "to": "ledger"
+    },
+    {
+      "from": "ledger",
+      "to": "batch",
+      "label": "조회",
+      "highlight": true
+    },
+    {
+      "from": "batch",
+      "to": "batch_db"
+    },
+    {
+      "from": "batch_db",
+      "to": "queue"
+    },
+    {
+      "from": "queue",
+      "to": "sender",
+      "highlight": true
+    },
+    {
+      "from": "sender",
+      "to": "emon",
+      "label": "emon SDK"
+    },
+    {
+      "from": "verifier",
+      "to": "emon",
+      "style": "dashed",
+      "label": "스크래핑"
+    },
+    {
+      "from": "verifier",
+      "to": "batch_db",
+      "style": "dashed",
+      "label": "비교"
+    }
+  ]
+}

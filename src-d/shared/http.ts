@@ -1,5 +1,6 @@
 import type { EmonResolvedConfig } from "./config.js";
 import { redact } from "./logging.js";
+import { type EmonAttemptContext, type EmonAttemptSummary, type EmonCallContext, type EmonCallSummary, type Layer, runLayers } from "./middleware.js";
 import type { EmonCallOptions, EmonOutput, EmonResponseMetadata } from "./types.js";
 
 export interface EmonRequest {
@@ -49,11 +50,32 @@ const sendOnce = async (
   return { status: response.status, text: await response.text() };
 };
 
+const layersOf = <TSummary, TContext>(
+  config: EmonResolvedConfig,
+  stage: "call" | "attempt",
+  context: TContext
+): Layer<TSummary>[] =>
+  config.middleware.flatMap((m) => {
+    const fn = m[stage] as ((c: TContext, next: () => Promise<TSummary>) => void | Promise<void>) | undefined;
+    return fn ? [{ name: m.name, run: (next: () => Promise<TSummary>) => fn.call(m, context, next) }] : [];
+  });
+
+const warnLayerError = (config: EmonResolvedConfig, context: EmonCallContext) => (name: string | undefined, error: unknown) => {
+  const e = error as { name?: string; message?: string };
+  config.logger?.warn?.({
+    clientName: context.clientName,
+    commandName: context.commandName,
+    middleware: name,
+    error: { name: e?.name, message: e?.message },
+  });
+};
+
 const sendWithRetry = async <TOutput extends object>(
   config: EmonResolvedConfig,
   request: EmonRequest,
   parseResponse: EmonOperation<unknown, TOutput>["parseResponse"],
-  abortSignal: AbortSignal | undefined
+  abortSignal: AbortSignal | undefined,
+  callContext: EmonCallContext
 ): Promise<EmonOutput<TOutput>> => {
   let totalRetryDelay = 0;
   for (let attempt = 1; ; attempt++) {
@@ -66,27 +88,27 @@ const sendWithRetry = async <TOutput extends object>(
       totalRetryDelay += delay;
     };
 
-    let raw: EmonRawResponse;
+    // 시도 한 번: 전송하고 해석한다. attempt 미들웨어가 이 함수를 감싼다.
+    let output: TOutput | undefined;
+    let httpStatus: number | undefined;
+    const attemptOnce = async (): Promise<EmonAttemptSummary> => {
+      const raw = await sendOnce(config, request, abortSignal);
+      httpStatus = metadata.httpStatusCode = raw.status;
+      output = parseResponse(raw, metadata);
+      return { httpStatus: raw.status };
+    };
+    const attemptContext: EmonAttemptContext = { ...callContext, attempt };
     try {
-      raw = await sendOnce(config, request, abortSignal);
+      await runLayers(layersOf<EmonAttemptSummary, EmonAttemptContext>(config, "attempt", attemptContext), attemptOnce, warnLayerError(config, callContext));
+      return { ...(output as TOutput), $metadata: metadata };
     } catch (error) {
-      // 연결 실패와 시간 초과는 다시 시도한다. 호출한 쪽이 취소한 요청은 다시 보내지 않는다.
-      if (canRetry && !abortSignal?.aborted) {
+      // 응답을 받았으면 상태코드로, 못 받았으면(연결 실패, 시간 초과) 호출 쪽 취소가 아닌 한 다시 시도한다.
+      const retryable = httpStatus === undefined ? !abortSignal?.aborted : RETRYABLE_STATUS.has(httpStatus);
+      if (canRetry && retryable) {
         await waitForRetry();
         continue;
       }
-      throw Object.assign(error as object, { $metadata: metadata });
-    }
-
-    metadata.httpStatusCode = raw.status;
-    try {
-      return { ...parseResponse(raw, metadata), $metadata: metadata };
-    } catch (error) {
-      if (canRetry && RETRYABLE_STATUS.has(raw.status)) {
-        await waitForRetry();
-        continue;
-      }
-      throw error;
+      throw httpStatus === undefined ? Object.assign(error as object, { $metadata: metadata }) : error;
     }
   }
 };
@@ -99,8 +121,23 @@ export const executeOperation = async <TInput, TOutput extends object>(
 ): Promise<EmonOutput<TOutput>> => {
   const { clientName, commandName, input, sensitiveFields } = operation;
   try {
-    const request = await operation.buildRequest();
-    const output = await sendWithRetry(config, request, operation.parseResponse, options.abortSignal);
+    // call 미들웨어가 요청 만들기부터 재시도, 해석까지 한 번에 감싼다.
+    const callContext: EmonCallContext = {
+      clientName,
+      commandName,
+      input: config.middleware.length > 0 ? redact(input, sensitiveFields) : undefined,
+      logger: config.logger,
+    };
+    let output!: EmonOutput<TOutput>;
+    await runLayers(
+      layersOf<EmonCallSummary, EmonCallContext>(config, "call", callContext),
+      async () => {
+        const request = await operation.buildRequest();
+        output = await sendWithRetry(config, request, operation.parseResponse, options.abortSignal, callContext);
+        return { $metadata: output.$metadata };
+      },
+      warnLayerError(config, callContext)
+    );
     config.logger?.info?.({
       clientName,
       commandName,
