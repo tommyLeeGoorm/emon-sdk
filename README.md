@@ -413,6 +413,28 @@ Java 플러그인 없이 쓰는 대가로 연결 코드에 우회가 두 개 있
 1. 생성기를 통과시키려고 모델에 표준 프로토콜 표시(`@rpcv2Json`)를 달았다. 실제로는 실행 시점에 `EmonJsonProtocol`로 바꿔 끼운다. 모델만 읽으면 emon이 rpcv2Json이라고 오해할 수 있다.
 2. 생성 결과에 커스텀 트레이트 `@emonTestPath`의 값이 나오지 않는다. 연결 코드가 생성된 스키마 배열을 불러온 직후 값을 채운다. 생성기 버전이 바뀌면 조용히 깨질 수 있다.
 
+두 우회가 필요한 이유는 다음과 같다.
+
+1. smithy-typescript-codegen 0.56.0에 들어 있는 프로토콜 생성기는 `rpcv2Json`과 `rpcv2Cbor` 둘뿐이다. 우리가 정의한 프로토콜만 달면 생성은 경고만 내고 끝나지만, Command의 직렬화 함수가 `No supported protocol was found`를 던지는 빈 함수로 나온다. 실행 시점에 프로토콜을 꽂을 자리가 없어진다.
+2. 스키마에 들어가는 트레이트는 허용 목록(`http`, `jsonName`, `sensitive`, `error`, `httpError` 등)뿐이다. 프로토콜 정의에 커스텀 트레이트를 올리면 키는 들어오지만 값은 `void 0`이다. 값을 내보내는 일은 생성기 확장점(`SchemaTraitExtension`)에 맡겨져 있다.
+
+Java 플러그인으로 두 우회를 없앤다면 아래가 필요하다고 추정한다. 구현해 보지는 않았다.
+
+1. emon 프로토콜 생성기와 런타임 기본 프로토콜을 `EmonJsonProtocol`로 내보내는 `TypeScriptIntegration`: 약 150~300줄
+2. 커스텀 트레이트 값을 내보내는 `SchemaTraitExtension`: 약 30~60줄
+3. 이를 jar로 빌드해 사내 Maven 저장소에 올리고 `smithy-build.json`의 의존성으로 불러오는 과정
+
+생성 결과에 그대로 남겨 둔 것도 있다. 지금은 해롭지 않다고 봤지만 도입할 때 정해야 한다.
+
+1. 인증 스킴 없는(noAuth) 인증 플러그인 두 개와 런타임 확장
+2. 메서드형 클라이언트 `EmonHist.ts`. 손코드에서는 호출 방식을 Command 하나로 통일하려고 뺐다
+3. Node 버전 경고(`emitWarningIfUnsupportedVersion`)와 `defaultsMode` 해석
+4. 응답 메타데이터를 만들 때 `x-amzn-*` 헤더를 읽는 동작. 손코드에도 있다
+
+sigv4, region, user-agent는 생성 결과에 들어오지 않았다.
+
+이번 실험은 hist 하나만 다뤘다. otp(form 요청, JSON 응답)와 substitute-auth(form 요청, XML 응답)도 같은 방식으로 풀리는지는 확인하지 않았다.
+
 ### 선택
 
 생성기(A)로 간다. 손코드(B)의 장점(스키마 하나로 직렬화, 필드 걸러 내기, 로그 마스킹을 정함, 미들웨어 스택, `NodeHttpHandler`, 재시도 토큰 버킷)은 그대로 가져가면서, B의 가장 큰 위험 두 가지를 생성기가 지운다.
@@ -426,10 +448,11 @@ Java 플러그인 없이 쓰는 대가로 연결 코드에 우회가 두 개 있
 
 도입 전에 정할 것은 다음과 같다.
 
-1. 우회 두 개를 작은 Java 플러그인으로 없앨지, 연결 코드로 둘지
-2. 생성 코드를 저장소에 커밋할지. 커밋하면 CI에는 JDK가 필요 없다
-3. 패키지를 CommonJS로 낼지
-4. 생성기(smithy-typescript-codegen)와 `@smithy/core` 버전을 함께 고정하고 올리는 방법
+1. 우회 두 개를 Java 플러그인으로 없앨지, 연결 코드로 둘지. 모델을 emon API 명세로 삼으려면 모델이 실제와 다른 프로토콜을 말하면 안 되므로 플러그인 쪽이 맞다
+2. otp와 substitute-auth도 생성기로 만들 수 있는지 먼저 확인할지
+3. 생성 코드를 저장소에 커밋할지. 커밋하면 일반 CI와 개발 환경에 JDK가 필요 없고, 생성기를 올릴 때 바뀐 코드를 diff로 리뷰할 수 있다. 대신 모델과 생성 결과가 일치하는지 보는 CI 잡 하나에는 JDK와 Smithy CLI가 필요하다
+4. 패키지를 CommonJS로 낼지
+5. 생성기(smithy-typescript-codegen)와 `@smithy/core` 버전을 함께 고정하고 올리는 방법
 
 손코드에서 정한 장치 중 아래는 그대로 둔다.
 
