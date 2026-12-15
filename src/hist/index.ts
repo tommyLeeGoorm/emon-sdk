@@ -5,7 +5,7 @@ import {
   type EmonHistClientConfig as GeneratedConfig,
   type EmonHistClientResolvedConfig as GeneratedResolvedConfig,
 } from "./generated/EmonHistClient";
-import { PostScoreHist$, PostUserHist$, errorTypeRegistries } from "./generated/schemas/schemas_0";
+import { errorTypeRegistries } from "./generated/schemas/schemas_0";
 import { EMON_DEFAULT_ENDPOINTS, type EmonService } from "../shared/endpoint.js";
 import { getEmonLoggerPlugin } from "../shared/loggerPlugin.js";
 import { getOmitSdkHeadersPlugin } from "../shared/omitSdkHeaders.js";
@@ -39,12 +39,6 @@ export interface EmonHistClientConfig
   endpoint?: string;
 }
 export type EmonHistClientResolvedConfig = GeneratedResolvedConfig & EmonCredentialsResolvedConfig & EmonEnvironmentResolvedConfig;
-
-// 모델의 @emonTestPath 는 생성기가 값을 내보내지 못해 키만 생긴다. 관례(`<경로>_test`)로 값을 채워 B 의 환경 가드를 그대로 쓴다.
-for (const op of [PostScoreHist$, PostUserHist$]) {
-  const traits = op[3] as { http: [string, string, number]; emonTestPath?: unknown };
-  if ("emonTestPath" in traits) traits.emonTestPath = `${traits.http[1]}_test`;
-}
 
 const endpointResolverFor =
   (service: EmonService) =>

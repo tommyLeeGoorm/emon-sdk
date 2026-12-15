@@ -22,7 +22,6 @@ const _dL = "dataList";
 const _dc = "data_cnt";
 const _e = "error";
 const _eT = "evalType";
-const _eTP = "emonTestPath";
 const _h = "http";
 const _hE = "httpError";
 const _jN = "jsonName";
@@ -115,7 +114,7 @@ var UserHistList: StaticListSchema = [1, n0, _UHL,
     0]
 ];
 export var PostScoreHist$: StaticOperationSchema = [9, n0, _PSH,
-  { [_eTP]: /* unhandled trait `DynamicTrait` */ void 0, [_h]: ["POST", "/score_hist", 200] }, () => PostScoreHistRequest$, () => PostScoreHistResponse$
+  { [_h]: ["POST", "/score_hist", 200] }, () => PostScoreHistRequest$, () => PostScoreHistResponse$
 ];
 export var PostUserHist$: StaticOperationSchema = [9, n0, _PUH,
   { [_h]: ["POST", "/user_hist", 200] }, () => PostUserHistRequest$, () => PostUserHistResponse$

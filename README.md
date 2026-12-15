@@ -21,7 +21,7 @@ try {
 }
 ```
 
-`environment`가 `test`이면 `_test` 경로로 보낸다. `_test` 경로가 없는 API는 보내기 전에 `EmonHistEnvironmentGuardException`을 던진다.
+`environment`가 `test`이면 `_test` 경로로 보낸다. `_test` 경로가 없는 API는 보내기 전에 `EmonHistEnvironmentGuardException`을 던진다. test 경로 표는 `src/hist/environment/`에 있다.
 
 ## 구조
 
@@ -41,7 +41,7 @@ src/shared/                기본 URL, 로거, API 키 감싸기
 
 1. otp와 대체인증을 모델로 옮긴다.
 2. trace 이벤트 플러그인을 옮긴다.
-3. 모델의 우회 두 개를 Java 플러그인으로 없앨지 정한다. [생성기 실험](labs/README.md#생성기-실험) 참고.
+3. 모델의 `@rpcv2Json` 표시는 생성기를 통과하려는 우회다. otp와 대체인증을 옮긴 뒤 우회가 늘어나면 생성기 Java 플러그인으로 없앤다. [생성기 실험](labs/README.md#생성기-실험) 참고.
 
 ## 실행
 
@@ -49,5 +49,11 @@ src/shared/                기본 URL, 로거, API 키 감싸기
 pnpm install
 pnpm typecheck && pnpm test
 pnpm build && pnpm smoke
-pnpm gen    # 모델을 고친 뒤. .tools/smithy-cli/ 에 Smithy CLI 가 있어야 한다
+pnpm gen    # 모델을 고친 뒤
+```
+
+`pnpm gen`에는 Smithy CLI가 필요하다(1.74.1에서 확인). CLI 배포판에 Java 실행 환경이 들어 있어서 JDK는 따로 필요 없다.
+
+```bash
+brew tap smithy-lang/tap && brew install smithy-cli
 ```

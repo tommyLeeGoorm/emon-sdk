@@ -15,7 +15,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "gen": "cd smithy && SMITHY_MAVEN_CACHE=\"$PWD/../.tools/m2\" ../.tools/smithy-cli/smithy-cli-darwin-aarch64/bin/smithy build && rm -rf ../src/hist/generated && cp -r build/source/typescript-codegen/src ../src/hist/generated && rm ../src/hist/generated/runtimeConfig.browser.ts ../src/hist/generated/runtimeConfig.native.ts",
+    "gen": "scripts/gen.sh",
     "build": "pnpm run build:types && pnpm run build:cjs",
     "build:cjs": "rm -rf dist-cjs && tsc -p tsconfig.cjs.json",
     "build:types": "rm -rf dist-types && tsc -p tsconfig.types.json",
