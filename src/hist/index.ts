@@ -28,6 +28,8 @@ export * from "./generated/models/errors";
 export * from "./generated/models/models_0";
 export { EmonHistServiceException } from "./generated/models/EmonHistServiceException";
 export { EmonHistEnvironmentGuardException } from "./errors.js";
+export type { EmonCredentials } from "./auth/emonCredentials.js";
+export type { EmonEnvironment } from "../shared/environment.js";
 
 // 생성된 설정 타입은 endpoint 를 필수로 요구한다(규칙 세트가 없어서). emon 은 SDK 가 기본 URL 을 가지므로 선택으로 되돌린다.
 export interface EmonHistClientConfig
