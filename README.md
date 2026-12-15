@@ -400,7 +400,7 @@ B에서 만들며 걸린 점은 다음과 같다.
 | 생성된 TS | 없음 | 20개 파일, 1,231줄 |
 | API 하나 추가 | 파일 5개, 약 75줄 | 모델 몇 줄 |
 
-쓴 도구는 Smithy CLI 1.74.1과 smithy-typescript-codegen 0.56.0이다. 생성 결과가 요구하는 런타임은 `@smithy/core ^3.41.1`이라 고정 버전 3.42.1과 맞는다. 생성할 때만 JDK가 필요하다.
+쓴 도구는 Smithy CLI 1.74.1과 smithy-typescript-codegen 0.56.0이다. 생성 결과가 요구하는 런타임은 `@smithy/core ^3.41.1`이라 고정 버전 3.42.1과 맞는다. 생성기는 Java로 돌지만 Smithy CLI 배포판(약 44MB)에 Java 실행 환경(Java 25)이 들어 있어서 JDK를 따로 설치하지 않아도 된다.
 
 생성된 Command와 스키마는 손코드와 모양이 같다. 다른 점은 다음과 같다.
 
@@ -442,7 +442,7 @@ sigv4, region, user-agent는 생성 결과에 들어오지 않았다.
 1. 스키마 숫자 배열을 사람이 손으로 쓰지 않는다. 사람은 `.smithy` 모델만 고친다.
 2. `@internal` API에 기대는 코드는 생성된 코드다. 생성기와 런타임 버전을 맞춰 다시 생성하면 내부 API 변경을 생성기가 따라간다.
 
-팀이 JDK에 익숙해서 생성할 때 JDK가 필요한 건 비용이 작다. `.smithy` 모델은 그대로 emon API 명세 문서가 된다.
+생성만 할 때는 JDK가 필요 없다. 우회 두 개를 없애려고 생성기에 Java 플러그인을 붙이면 그 플러그인을 빌드할 때 JDK가 필요한데, 팀이 JDK에 익숙해서 이 비용은 작다. `.smithy` 모델은 그대로 emon API 명세 문서가 된다.
 
 손코드에서 가져가는 것은 생성기 바깥의 부품이다. `protocols/`, `hist/auth`, `hist/environment`, `otp/retry`, `shared/`가 그렇다. 손으로 쓴 생성 코드 모양(`commands/`, `schemas/`, `models/` 등)은 생성 결과로 바뀐다. 이 저장소의 손코드는 생성된 코드를 읽는 참고서로 남긴다.
 
@@ -450,7 +450,7 @@ sigv4, region, user-agent는 생성 결과에 들어오지 않았다.
 
 1. 우회 두 개를 Java 플러그인으로 없앨지, 연결 코드로 둘지. 모델을 emon API 명세로 삼으려면 모델이 실제와 다른 프로토콜을 말하면 안 되므로 플러그인 쪽이 맞다
 2. otp와 substitute-auth도 생성기로 만들 수 있는지 먼저 확인할지
-3. 생성 코드를 저장소에 커밋할지. 커밋하면 일반 CI와 개발 환경에 JDK가 필요 없고, 생성기를 올릴 때 바뀐 코드를 diff로 리뷰할 수 있다. 대신 모델과 생성 결과가 일치하는지 보는 CI 잡 하나에는 JDK와 Smithy CLI가 필요하다
+3. 생성 코드를 저장소에 커밋할지. 커밋하면 일반 CI와 개발 환경에 Smithy CLI가 필요 없고, 생성기를 올릴 때 바뀐 코드를 diff로 리뷰할 수 있다. 대신 모델과 생성 결과가 일치하는지 보는 CI 잡 하나에만 Smithy CLI가 필요하다
 4. 패키지를 CommonJS로 낼지
 5. 생성기(smithy-typescript-codegen)와 `@smithy/core` 버전을 함께 고정하고 올리는 방법
 
@@ -492,7 +492,7 @@ pnpm typecheck:codegen
 pnpm test:codegen
 ```
 
-생성기로 클라이언트를 다시 만들려면 JDK 21과 Smithy CLI가 필요하다. CLI는 `.tools/smithy-cli/`에 풀어 두고(저장소에는 넣지 않는다) 아래 명령을 돌린다. 생성 결과는 `src-codegen/generated/`에 복사된다.
+생성기로 클라이언트를 다시 만들려면 Smithy CLI가 필요하다. CLI 배포판에 Java 실행 환경이 들어 있어서 JDK는 따로 필요 없다. CLI는 `.tools/smithy-cli/`에 풀어 두고(저장소에는 넣지 않는다) 아래 명령을 돌린다. 생성 결과는 `src-codegen/generated/`에 복사된다.
 
 ```bash
 pnpm gen:codegen
