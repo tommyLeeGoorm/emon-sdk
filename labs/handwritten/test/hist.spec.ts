@@ -10,7 +10,7 @@ import {
   EmonHistValidationException,
   PostScoreHistCommand,
   PostUserHistCommand,
-} from "../src-codegen/hist/index.js";
+} from "../src/hist/index.js";
 import { createFakeHandler, type FakeReply } from "./fakeHandler.js";
 
 const credentials = { apiKey: "test-key", creditUser: "test-user" };

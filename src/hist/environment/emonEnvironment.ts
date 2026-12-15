@@ -3,7 +3,7 @@ import { HttpRequest } from "@smithy/core/protocols";
 import type { BuildHandlerOptions, BuildMiddleware, Pluggable } from "@smithy/types";
 
 import type { EmonEnvironmentResolvedConfig } from "../../shared/environment.js";
-import { EmonHistEnvironmentGuardException } from "../models/errors.js";
+import { EmonHistEnvironmentGuardException } from "../errors.js";
 
 export {
   type EmonEnvironment,

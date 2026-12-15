@@ -2,9 +2,9 @@
   "extends": "@tsconfig/node20/tsconfig.json",
   "compilerOptions": {
     "types": ["node"],
-    "removeComments": true,
-    "rootDir": "src",
+    "rootDir": ".",
+    "noEmit": true,
     "useUnknownInCatchVariables": false
   },
-  "include": ["src"]
+  "include": ["src", "test"]
 }

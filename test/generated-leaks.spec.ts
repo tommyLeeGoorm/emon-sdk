@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { EmonHistClient as GeneratedClient } from "../src-codegen/generated/EmonHistClient";
-import { EmonHistClient, EmonHistEnvironmentGuardException, EmonHistServiceException, PostUserHistCommand, PostScoreHistCommand } from "../src-codegen/hist/index.js";
+import { EmonHistClient as GeneratedClient } from "../src/hist/generated/EmonHistClient";
+import { EmonHistClient, EmonHistEnvironmentGuardException, EmonHistServiceException, PostUserHistCommand, PostScoreHistCommand } from "../src/hist/index.js";
 import { createFakeHandler } from "./fakeHandler.js";
 
 const saved = { ...process.env };
@@ -42,7 +42,7 @@ describe("생성된 클라이언트의 AWS 전제", () => {
     );
   });
 
-  it("B 손코드의 환경 가드 예외는 부모 클래스가 달라도 생성된 EmonHistServiceException 으로 instanceof 가 통과한다 (smithy ServiceException 의 hasInstance 덕분)", async () => {
+  it("환경 가드 예외는 생성된 EmonHistServiceException 의 하위 예외다", async () => {
     const { handler } = createFakeHandler([{ statusCode: 200, body: {} }]);
     const client = new EmonHistClient({ environment: "test", credentials, requestHandler: handler });
     const err = await client.send(new PostUserHistCommand({ dataList: [] })).catch((e) => e);

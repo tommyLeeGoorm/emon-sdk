@@ -5,7 +5,7 @@ import {
   EmonOtpServiceException,
   InvalidOtpException,
   OtpAttemptLimitExceededException,
-} from "../src-fetch/otp/index.js";
+} from "../src/otp/index.js";
 import { createFakeFetch, type FakeReply } from "./fakeFetch.js";
 
 const endpoint = "https://emonotp.example.test/api/v2";

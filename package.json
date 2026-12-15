@@ -2,8 +2,7 @@
   "name": "emon-sdk",
   "version": "0.0.0",
   "private": true,
-  "description": "emon(HRD-Net 연동) SDK를 aws-sdk-js-v3 최신 클라이언트 구조로 손으로 써 보는 버릴 PoC",
-  "type": "module",
+  "description": "emon(HRD-Net 연동) SDK PoC. Smithy 모델에서 생성한 클라이언트에 emon 프로토콜과 미들웨어를 꽂는다",
   "sideEffects": false,
   "files": [
     "dist-*/**"
@@ -11,30 +10,20 @@
   "exports": {
     "./hist": {
       "types": "./dist-types/hist/index.d.ts",
-      "import": "./dist-es/hist/index.js"
-    },
-    "./otp": {
-      "types": "./dist-types/otp/index.d.ts",
-      "import": "./dist-es/otp/index.js"
-    },
-    "./substitute-auth": {
-      "types": "./dist-types/substitute-auth/index.d.ts",
-      "import": "./dist-es/substitute-auth/index.js"
+      "default": "./dist-cjs/hist/index.js"
     },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "pnpm run build:types && pnpm run build:es",
-    "build:es": "rm -rf dist-es && tsc -p tsconfig.es.json",
+    "gen": "cd smithy && SMITHY_MAVEN_CACHE=\"$PWD/../.tools/m2\" ../.tools/smithy-cli/smithy-cli-darwin-aarch64/bin/smithy build && rm -rf ../src/hist/generated && cp -r build/source/typescript-codegen/src ../src/hist/generated && rm ../src/hist/generated/runtimeConfig.browser.ts ../src/hist/generated/runtimeConfig.native.ts",
+    "build": "pnpm run build:types && pnpm run build:cjs",
+    "build:cjs": "rm -rf dist-cjs && tsc -p tsconfig.cjs.json",
     "build:types": "rm -rf dist-types && tsc -p tsconfig.types.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "typecheck:fetch": "tsc -p tsconfig.fetch.json",
-    "test:fetch": "vitest run --config vitest.fetch.config.ts",
     "smoke": "node scripts/smoke-exports.mjs",
-    "gen:codegen": "cd smithy && SMITHY_MAVEN_CACHE=\"$PWD/../.tools/m2\" ../.tools/smithy-cli/smithy-cli-darwin-aarch64/bin/smithy build && rm -rf ../src-codegen/generated && cp -r build/source/typescript-codegen/src ../src-codegen/generated && rm ../src-codegen/generated/runtimeConfig.browser.ts ../src-codegen/generated/runtimeConfig.native.ts",
-    "typecheck:codegen": "tsc -p tsconfig.codegen.json",
-    "test:codegen": "vitest run --config vitest.codegen.config.ts"
+    "labs:typecheck": "tsc -p labs/handwritten/tsconfig.json && tsc -p labs/fetch/tsconfig.json",
+    "labs:test": "vitest run --root labs/handwritten && vitest run --root labs/fetch"
   },
   "dependencies": {
     "@smithy/core": "3.42.1",

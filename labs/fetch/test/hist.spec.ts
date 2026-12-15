@@ -8,7 +8,7 @@ import {
   EmonHistServiceException,
   EmonHistUnauthorizedException,
   EmonHistValidationException,
-} from "../src-fetch/hist/index.js";
+} from "../src/hist/index.js";
 import { createFakeFetch, type FakeReply } from "./fakeFetch.js";
 
 const credentials = { apiKey: "test-key", creditUser: "test-user" };
