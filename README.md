@@ -67,4 +67,12 @@ brew pin smithy-cli
 | 생성기(smithy-typescript-codegen) | `smithy/smithy-build.json` |
 | 런타임(`@smithy/core`) | `package.json` |
 
-`pnpm gen`은 CLI 버전이 `smithy/smithy-cli-version`과 다르면 멈춘다. brew는 최신 버전만 설치하므로, 팀원의 CLI가 올라가면 이 파일을 올리고 다시 생성한 뒤 diff를 확인한다. `brew pin`은 다른 패키지를 올릴 때 CLI가 같이 올라가지 않게 막는다.
+`pnpm gen`은 CLI 버전이 `smithy/smithy-cli-version`과 다르면 멈춘다. `brew pin`은 다른 패키지를 올릴 때 CLI가 같이 올라가지 않게 막는다.
+
+brew로는 지난 버전을 설치할 수 없다. 새로 설치한 사람의 CLI가 고정 버전보다 높으면 `pnpm gen`이 멈추고, 그 사람이 버전을 낮출 방법은 없다. 이때는 팀이 고정 버전을 올린다.
+
+1. `smithy/smithy-cli-version`을 새 버전으로 바꾼다.
+2. `pnpm gen`으로 다시 생성한다.
+3. 생성 코드 diff를 리뷰한다. 바뀐 게 없으면 버전 파일 한 줄만 커밋한다.
+
+버전을 묶어 두는 대신, 버전이 올라가는 순간을 리뷰에서 잡는 방식이다. 모델을 고치는 사람이 한두 명이라 이 정도로 둔다.
