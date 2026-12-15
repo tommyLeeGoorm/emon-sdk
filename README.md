@@ -52,8 +52,19 @@ pnpm build && pnpm smoke
 pnpm gen    # 모델을 고친 뒤
 ```
 
-`pnpm gen`에는 Smithy CLI가 필요하다(1.74.1에서 확인). CLI 배포판에 Java 실행 환경이 들어 있어서 JDK는 따로 필요 없다.
+`pnpm gen`에는 Smithy CLI가 필요하다. CLI 배포판에 Java 실행 환경이 들어 있어서 JDK는 따로 필요 없다. 모델을 고치지 않으면 설치하지 않아도 된다.
 
 ```bash
 brew tap smithy-lang/tap && brew install smithy-cli
+brew pin smithy-cli
 ```
+
+버전은 함께 올려야 하는 세 곳에 고정한다.
+
+| 무엇 | 어디 |
+|---|---|
+| Smithy CLI | `smithy/smithy-cli-version` |
+| 생성기(smithy-typescript-codegen) | `smithy/smithy-build.json` |
+| 런타임(`@smithy/core`) | `package.json` |
+
+`pnpm gen`은 CLI 버전이 `smithy/smithy-cli-version`과 다르면 멈춘다. brew는 최신 버전만 설치하므로, 팀원의 CLI가 올라가면 이 파일을 올리고 다시 생성한 뒤 diff를 확인한다. `brew pin`은 다른 패키지를 올릴 때 CLI가 같이 올라가지 않게 막는다.
